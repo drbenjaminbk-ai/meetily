@@ -131,8 +131,8 @@ impl Default for NotificationTimeout {
 impl Notification {
     pub fn recording_started(meeting_name: Option<String>) -> Self {
         let body = match meeting_name {
-            Some(name) => format!("Recording started for meeting: {}", name),
-            None => "Recording has started. Please inform others in the meeting that you are recording.".to_string(),
+            Some(name) => format!("Идёт запись: {}", name),
+            None => "Запись началась. Предупредите участников встречи.".to_string(),
         };
 
         Notification::new("Meetily", body, NotificationType::RecordingStarted)
@@ -143,7 +143,7 @@ impl Notification {
     pub fn recording_stopped() -> Self {
         Notification::new(
             "Meetily",
-            "Recording has been stopped and saved",
+            "Запись остановлена и сохранена",
             NotificationType::RecordingStopped
         )
         .with_priority(NotificationPriority::Normal)
@@ -153,7 +153,7 @@ impl Notification {
     pub fn recording_paused() -> Self {
         Notification::new(
             "Meetily",
-            "Recording has been paused",
+            "Запись на паузе",
             NotificationType::RecordingPaused
         )
         .with_priority(NotificationPriority::Normal)
@@ -163,7 +163,7 @@ impl Notification {
     pub fn recording_resumed() -> Self {
         Notification::new(
             "Meetily",
-            "Recording has been resumed",
+            "Запись продолжается",
             NotificationType::RecordingResumed
         )
         .with_priority(NotificationPriority::Normal)
@@ -172,8 +172,8 @@ impl Notification {
 
     pub fn transcription_complete(file_path: Option<String>) -> Self {
         let body = match file_path {
-            Some(path) => format!("Transcription completed and saved to: {}", path),
-            None => "Transcription has been completed".to_string(),
+            Some(path) => format!("Расшифровка сохранена: {}", path),
+            None => "Расшифровка готова".to_string(),
         };
 
         Notification::new("Meetily", body, NotificationType::TranscriptionComplete)
@@ -183,8 +183,8 @@ impl Notification {
 
     pub fn meeting_reminder(minutes_until: u64, meeting_title: Option<String>) -> Self {
         let body = match meeting_title {
-            Some(title) => format!("Meeting '{}' starts in {} minutes", title, minutes_until),
-            None => format!("Meeting starts in {} minutes", minutes_until),
+            Some(title) => format!("Встреча «{}» начнётся через {} мин", title, minutes_until),
+            None => format!("Встреча начнётся через {} мин", minutes_until),
         };
 
         Notification::new("Meetily", body, NotificationType::MeetingReminder(minutes_until))
@@ -195,7 +195,7 @@ impl Notification {
     pub fn system_error(error: impl Into<String>) -> Self {
         let error_string = error.into();
         Notification::new(
-            "Meetily Error",
+            "Ошибка Meetily",
             error_string.clone(),
             NotificationType::SystemError(error_string)
         )
@@ -206,7 +206,7 @@ impl Notification {
     pub fn test_notification() -> Self {
         Notification::new(
             "Meetily",
-            "This is a test notification to verify the system is working correctly",
+            "Проверка уведомлений: всё работает",
             NotificationType::Test
         )
         .with_priority(NotificationPriority::Normal)

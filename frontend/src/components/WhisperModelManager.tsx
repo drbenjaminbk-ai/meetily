@@ -11,6 +11,8 @@ import {
   getModelPerformanceBadge,
   isQuantizedModel,
   getModelTagline,
+  ACCURACY_LABELS,
+  SPEED_LABELS,
   WhisperAPI
 } from '../lib/whisper';
 import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from '@/components/ui/accordion';
@@ -106,7 +108,7 @@ export function ModelManager({
 
         const model = modelList.find(candidate => candidate.name === modelName);
 
-        const isStillDownloading = typeof model?.status === 'object' && 'Downloading' in model.status;
+        const isStillDownloading = typeof model?.status === 'object' && 'Скачиваю' in model.status;
         if (model && !isStillDownloading) {
           clearCancellationReconciliation(modelName);
           updateDownloadingModels(prev => {
@@ -118,8 +120,8 @@ export function ModelManager({
           progressThrottleRef.current.delete(modelName);
           toast.info(
             model.status === 'Available'
-              ? `${getDisplayName(modelName)} download completed before cancellation`
-              : `${getDisplayName(modelName)} download cancelled`,
+              ? `${getDisplayName(modelName)}: скачивание закончилось до отмены`
+              : `${getDisplayName(modelName)}: скачивание отменено`,
             { duration: 3000 }
           );
           return;
@@ -148,7 +150,7 @@ export function ModelManager({
         const persistedDownloading = getPersistedDownloadingModels();
         const modelsWithDownloadState = modelList.map(model => {
           if (persistedDownloading.has(model.name) && model.status !== 'Available') {
-            if (typeof model.status === 'object' && 'Corrupted' in model.status) {
+            if (typeof model.status === 'object' && 'Файл повреждён' in model.status) {
               updateDownloadingModels(prev => {
                 const newSet = new Set(prev);
                 newSet.delete(model.name);
@@ -173,9 +175,9 @@ export function ModelManager({
         setInitialized(true);
       } catch (err) {
         console.error('Failed to initialize Whisper:', err);
-        setError(err instanceof Error ? err.message : 'Failed to load models');
-        toast.error('Failed to load transcription models', {
-          description: err instanceof Error ? err.message : 'Unknown error',
+        setError(err instanceof Error ? err.message : 'Не удалось загрузить список моделей');
+        toast.error('Не удалось загрузить модели распознавания', {
+          description: err instanceof Error ? err.message : 'неизвестная ошибка',
           duration: 5000
         });
       } finally {
@@ -250,7 +252,7 @@ export function ModelManager({
           // Clean up throttle data
           progressThrottleRef.current.delete(modelName);
 
-          toast.success(`${getModelIcon(model?.accuracy || 'Good')} ${displayName} ready!`, {
+          toast.success(`${getModelIcon(model?.accuracy || 'Good')} ${displayName}: модель готова`, {
             description: 'Model downloaded and ready to use',
             duration: 4000
           });
@@ -295,7 +297,7 @@ export function ModelManager({
             description: error,
             duration: 6000,
             action: {
-              label: 'Retry',
+              label: 'Повторить',
               onClick: () => downloadModel(modelName)
             }
           });
@@ -337,8 +339,8 @@ export function ModelManager({
       const outcome = await WhisperAPI.cancelDownload(modelName);
       if (outcome === 'pending') {
         reconcileCancellation(modelName);
-        toast.info(`Cancelling ${displayName}...`, {
-          description: 'The download is still shutting down. Retry will be available when cleanup completes.',
+        toast.info(`Отменяю ${displayName}...`, {
+          description: 'Скачивание ещё завершается. Повторить можно будет чуть позже.',
           duration: 4000
         });
         return;
@@ -349,8 +351,8 @@ export function ModelManager({
       reconcileCancellation(modelName);
     } catch (err) {
       console.error('Failed to cancel download:', err);
-      toast.error('Failed to cancel download', {
-        description: err instanceof Error ? err.message : 'Unknown error',
+      toast.error('Не удалось отменить скачивание', {
+        description: err instanceof Error ? err.message : 'неизвестная ошибка',
         duration: 4000
       });
     }
@@ -374,8 +376,8 @@ export function ModelManager({
         )
       );
 
-      toast.info(`Downloading ${displayName}...`, {
-        description: 'This may take a few minutes',
+      toast.info(`Скачиваю ${displayName}...`, {
+        description: 'Это может занять несколько минут',
         duration: 5000
       });
 
@@ -388,7 +390,7 @@ export function ModelManager({
         return newSet;
       });
 
-      const errorMessage = err instanceof Error ? err.message : 'Download failed';
+      const errorMessage = err instanceof Error ? err.message : 'Не удалось скачать';
       setModels(prev =>
         prev.map(model =>
           model.name === modelName ? { ...model, status: { Error: errorMessage } } : model
@@ -409,7 +411,7 @@ export function ModelManager({
     }
 
     const displayName = getDisplayName(modelName);
-    toast.success(`Switched to ${displayName}`, {
+    toast.success(`Выбрана модель ${displayName}`, {
       duration: 3000
     });
   };
@@ -425,7 +427,7 @@ export function ModelManager({
       setModels(modelList);
 
       toast.success(`${displayName} deleted`, {
-        description: 'Model removed to free up space',
+        description: 'Модель удалена, место освобождено',
         duration: 3000
       });
 
@@ -435,8 +437,8 @@ export function ModelManager({
       }
     } catch (err) {
       console.error('Failed to delete model:', err);
-      toast.error(`Failed to delete ${displayName}`, {
-        description: err instanceof Error ? err.message : 'Delete failed',
+      toast.error(`Не удалось удалить ${displayName}`, {
+        description: err instanceof Error ? err.message : 'Не удалось удалить',
         duration: 4000
       });
     }
@@ -473,7 +475,7 @@ export function ModelManager({
   if (error) {
     return (
       <div className={`bg-red-50 border border-red-200 rounded-lg p-4 ${className}`}>
-        <p className="text-sm text-red-800">Failed to load models</p>
+        <p className="text-sm text-red-800">Не удалось загрузить список моделей</p>
         <p className="text-xs text-red-600 mt-1">{error}</p>
       </div>
     );
@@ -517,7 +519,7 @@ export function ModelManager({
         <Accordion type="single" collapsible className="w-full">
           <AccordionItem value="advanced-models">
             <AccordionTrigger>
-              <span className='text-lg'>Advanced Models</span>
+              <span className='text-lg'>Другие модели</span>
             </AccordionTrigger>
             <AccordionContent>
               <div className="space-y-3 pt-4">
@@ -553,7 +555,7 @@ export function ModelManager({
           animate={{ opacity: 1, y: 0 }}
           className="text-xs text-gray-500 text-center pt-2"
         >
-          Using {getDisplayName(selectedModel)} for transcription
+          Речь распознаёт {getDisplayName(selectedModel)} 
         </motion.div>
       )}
     </div>
@@ -590,10 +592,10 @@ function ModelCard({
 
   const isAvailable = model.status === 'Available';
   const isMissing = model.status === 'Missing';
-  const isError = typeof model.status === 'object' && 'Error' in model.status;
-  const isCorrupted = typeof model.status === 'object' && 'Corrupted' in model.status;
+  const isError = typeof model.status === 'object' && 'Ошибка' in model.status;
+  const isCorrupted = typeof model.status === 'object' && 'Файл повреждён' in model.status;
   const downloadProgress =
-    typeof model.status === 'object' && 'Downloading' in model.status
+    typeof model.status === 'object' && 'Скачиваю' in model.status
       ? model.status.Downloading.progress
       : null;
 
@@ -621,7 +623,7 @@ function ModelCard({
       {/* Recommended Badge */}
       {isRecommended && (
         <div className="absolute -top-2 -right-2 bg-blue-600 text-white text-xs px-2 py-0.5 rounded-full font-medium">
-          Recommended
+          Рекомендуется
         </div>
       )}
 
@@ -663,11 +665,11 @@ function ModelCard({
               </span>
               <span className="flex items-center space-x-1">
                 <span>🎯</span>
-                <span>{model.accuracy} accuracy</span>
+                <span>Точность: {ACCURACY_LABELS[model.accuracy]}</span>
               </span>
               <span className="flex items-center space-x-1">
                 <span>⚡</span>
-                <span>{model.speed} processing</span>
+                <span>Скорость: {SPEED_LABELS[model.speed]}</span>
               </span>
             </div>
           </div>
@@ -678,7 +680,7 @@ function ModelCard({
               <>
                 <div className="flex items-center gap-1.5 text-green-600">
                   <div className="w-2 h-2 bg-green-500 rounded-full"></div>
-                  <span className="text-xs font-medium">Ready</span>
+                  <span className="text-xs font-medium">Готова</span>
                 </div>
                 <AnimatePresence>
                   {isHovered && (
@@ -692,7 +694,7 @@ function ModelCard({
                         onDelete();
                       }}
                       className="text-gray-400 hover:text-red-600 transition-colors p-1"
-                      title="Delete model to free up space"
+                      title="Удалить модель и освободить место"
                     >
                       <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                         <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" />
@@ -711,7 +713,7 @@ function ModelCard({
                 }}
                 className="bg-blue-600 text-white px-3 py-1.5 rounded-md text-sm font-medium hover:bg-blue-700 transition-colors"
               >
-                Download
+                Скачать
               </button>
             )}
 
@@ -723,7 +725,7 @@ function ModelCard({
                 }}
                 className="bg-red-600 text-white px-3 py-1.5 rounded-md text-sm font-medium hover:bg-red-700 transition-colors"
               >
-                Retry
+                Повторить
               </button>
             )}
 
@@ -736,7 +738,7 @@ function ModelCard({
                   }}
                   className="bg-orange-600 text-white px-3 py-1.5 rounded-md text-sm font-medium hover:bg-orange-700 transition-colors"
                 >
-                  Delete
+                  Удалить
                 </button>
                 <button
                   onClick={(e) => {
@@ -745,7 +747,7 @@ function ModelCard({
                   }}
                   className="bg-blue-600 text-white px-3 py-1.5 rounded-md text-sm font-medium hover:bg-blue-700 transition-colors"
                 >
-                  Re-download
+                  Скачать заново
                 </button>
               </div>
             )}
@@ -763,7 +765,7 @@ function ModelCard({
             <div className="flex items-center justify-between mb-2">
               <div className="flex items-center gap-2">
                 <span className="text-sm font-medium text-blue-600">
-                  {isCancelling ? 'Cancelling…' : 'Downloading...'}
+                  {isCancelling ? 'Отменяю…' : 'Скачиваю...'}
                 </span>
                 {!isCancelling && (
                   <span className="text-sm font-semibold text-blue-600">{Math.round(downloadProgress)}%</span>
@@ -771,7 +773,7 @@ function ModelCard({
               </div>
               {isCancelling ? (
                 <span className="text-xs text-gray-500 font-medium px-2 py-1">
-                  Cancellation requested
+                  Отмена запрошена
                 </span>
               ) : (
                 <button
@@ -780,9 +782,9 @@ function ModelCard({
                     onCancel();
                   }}
                   className="text-xs text-gray-600 hover:text-red-600 font-medium transition-colors px-2 py-1 rounded hover:bg-red-50"
-                  title="Cancel download"
+                  title="Отменить скачивание"
                 >
-                  Cancel
+                  Отмена
                 </button>
               )}
             </div>
@@ -800,7 +802,7 @@ function ModelCard({
                   {formatFileSize(model.size_mb * downloadProgress / 100)} / {formatFileSize(model.size_mb)}
                 </>
               ) : (
-                'Downloading...'
+                'Скачиваю...'
               )}
             </p>
           </motion.div>

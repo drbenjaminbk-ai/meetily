@@ -9,7 +9,7 @@ use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 
 use super::devices::AudioDevice;
 
-use super::recording_state::{RecordingState, AudioChunk};
+use super::recording_state::{RecordingState, AudioChunk, RecordingWindow};
 use super::pipeline::AudioPipelineManager;
 use super::stream::AudioStreamManager;
 use super::recording_saver::RecordingSaver;
@@ -235,7 +235,7 @@ impl RecordingManager {
 
         // Set up transcription channel
         let (transcription_sender, transcription_receiver) = mpsc::unbounded_channel::<AudioChunk>();
-        let (recording_sender, recording_receiver) = mpsc::unbounded_channel::<AudioChunk>();
+        let (recording_sender, recording_receiver) = mpsc::unbounded_channel::<RecordingWindow>();
 
         // Start recording state first
         self.state.start_recording()?;

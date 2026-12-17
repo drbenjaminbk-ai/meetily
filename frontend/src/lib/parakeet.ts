@@ -67,19 +67,19 @@ export const MODEL_DISPLAY_CONFIG: Record<string, ModelDisplayInfo> = {
   'parakeet-tdt-0.6b-v3-int8': {
     friendlyName: 'Lightning',
     icon: '⚡',
-    tagline: 'Real time • Best for speed, great accuracy',
+    tagline: 'Быстрая и точная',
     tier: 'fastest'
   },
   'parakeet-tdt-0.6b-v2-int8': {
     friendlyName: 'Compact',
     icon: '📦',
-    tagline: 'Real time • Smaller size',
+    tagline: 'Быстрая, меньше места на диске',
     tier: 'balanced'
   },
   'parakeet-tdt-0.6b-v3-fp32': {
     friendlyName: 'Precise',
     icon: '🎯',
-    tagline: '20x real-time • Higher accuracy',
+    tagline: 'Точнее, но медленнее',
     tier: 'precise'
   }
 };
@@ -142,8 +142,8 @@ export function getModelDisplayInfo(modelName: string): ModelDisplayInfo | null 
 export function getStatusColor(status: ModelStatus): string {
   if (status === 'Available') return 'green';
   if (status === 'Missing') return 'gray';
-  if (typeof status === 'object' && 'Downloading' in status) return 'blue';
-  if (typeof status === 'object' && 'Error' in status) return 'red';
+  if (typeof status === 'object' && 'Скачиваю' in status) return 'blue';
+  if (typeof status === 'object' && 'Ошибка' in status) return 'red';
   return 'gray';
 }
 
@@ -163,11 +163,11 @@ export function isQuantizedModel(modelName: string): boolean {
 export function getModelPerformanceBadge(quantization: QuantizationType): { label: string; color: string } {
   switch (quantization) {
     case 'FP32':
-      return { label: 'Full Precision', color: 'blue' };
+      return { label: 'Полная', color: 'blue' };
     case 'Int8':
-      return { label: 'Int8 Quantized', color: 'green' };
+      return { label: 'Сжатая', color: 'green' };
     default:
-      return { label: 'Standard', color: 'gray' };
+      return { label: 'Обычная', color: 'gray' };
   }
 }
 

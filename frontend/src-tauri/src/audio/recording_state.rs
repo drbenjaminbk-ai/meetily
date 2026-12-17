@@ -24,6 +24,27 @@ pub struct AudioChunk {
     pub device_type: DeviceType,
 }
 
+impl AudioChunk {
+    /// Same metadata without copying the samples
+    pub fn clone_header(&self) -> Self {
+        Self {
+            data: Vec::new(),
+            sample_rate: self.sample_rate,
+            timestamp: self.timestamp,
+            chunk_id: self.chunk_id,
+            device_type: self.device_type.clone(),
+        }
+    }
+}
+
+/// One window of recorded audio: the mix plus the aligned role tracks it was made from
+#[derive(Debug, Clone)]
+pub struct RecordingWindow {
+    pub mixed: AudioChunk,
+    pub microphone: Vec<f32>,
+    pub system: Vec<f32>,
+}
+
 /// Processed audio chunk (post-VAD) for recording
 #[derive(Debug, Clone)]
 pub struct ProcessedAudioChunk {

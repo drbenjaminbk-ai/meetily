@@ -4,6 +4,8 @@
 
 use super::engine::TranscriptionEngine;
 use super::provider::TranscriptionError;
+use crate::audio::echo_filter::{EchoFilter, SPEAKER_MIC, SPEAKER_SYSTEM};
+use crate::audio::recording_state::DeviceType;
 use crate::audio::AudioChunk;
 use log::{debug, error, info, warn};
 use serde::{Deserialize, Serialize};
@@ -39,6 +41,7 @@ struct WorkerLogStats {
     completed: u64,
     emitted: u64,
     empty: u64,
+    echo: u64,
     too_short: u64,
     failed: u64,
     model_not_loaded_failures: u64,
@@ -87,6 +90,7 @@ fn emit_worker_log_snapshot(stats: WorkerLogStats, final_summary: bool) {
     };
 
     if final_summary {
+        info!("transcription worker dropped {} microphone echo segments", stats.echo);
         info!(
             "transcription worker final summary queued={} completed={} emitted={} empty={} too_short={} failed={} model_not_loaded_failures={} engine_failures={} unsupported_language_failures={} speech_detected_emit_failures={} transcript_update_emit_failures={} max_queue_depth={} processing_ms={} confidence_average={:.2} confidence_count={}",
             stats.queued,
@@ -172,6 +176,9 @@ pub struct TranscriptUpdate {
     pub audio_start_time: f64, // Seconds from recording start (e.g., 125.3)
     pub audio_end_time: f64,   // Seconds from recording start (e.g., 128.6)
     pub duration: f64,          // Segment duration in seconds (e.g., 3.3)
+    /// 'mic' or 'system'
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub speaker: Option<String>,
 }
 
 // NOTE: get_transcript_history and get_recording_meeting_name functions
@@ -220,6 +227,8 @@ pub fn start_transcription_task<R: Runtime>(
             worker_handles.push(tokio::spawn(async move {
                 let mut stats = WorkerLogStats::default();
                 let mut last_summary = Instant::now();
+                // Correct with a single worker: segments arrive in order, system audio first
+                let mut echo_filter = EchoFilter::default();
 
                 while let Some(chunk) = {
                     let mut receiver = work_receiver_clone.lock().await;
@@ -233,6 +242,7 @@ pub fn start_transcription_task<R: Runtime>(
                         .max(queued.saturating_sub(completed_before));
 
                     let chunk_timestamp = chunk.timestamp;
+                    let is_system = chunk.device_type == DeviceType::System;
                     let chunk_duration = chunk.data.len() as f64 / chunk.sample_rate as f64;
                     let processing_started = Instant::now();
 
@@ -246,7 +256,17 @@ pub fn start_transcription_task<R: Runtime>(
                                     stats.confidence_count += 1;
                                 }
 
-                                if should_emit_transcript(&transcript) {
+                                let chunk_end = chunk_timestamp + chunk_duration;
+                                let is_echo = if is_system {
+                                    echo_filter.add_system(&transcript, chunk_timestamp, chunk_end);
+                                    false
+                                } else {
+                                    echo_filter.is_echo(&transcript, chunk_timestamp, chunk_end)
+                                };
+
+                                if is_echo {
+                                    stats.echo += 1;
+                                } else if should_emit_transcript(&transcript) {
                                     if SPEECH_DETECTED_EMITTED
                                         .compare_exchange(
                                             false,
@@ -280,6 +300,9 @@ pub fn start_transcription_task<R: Runtime>(
                                         audio_start_time: chunk_timestamp,
                                         audio_end_time: chunk_timestamp + chunk_duration,
                                         duration: chunk_duration,
+                                        speaker: Some(
+                                            if is_system { SPEAKER_SYSTEM } else { SPEAKER_MIC }.to_string(),
+                                        ),
                                     };
 
                                     if app_clone.emit("transcript-update", &update).is_ok() {

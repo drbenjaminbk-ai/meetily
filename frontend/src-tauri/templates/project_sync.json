@@ -1,6 +1,6 @@
 {
-  "name": "Project Sync / Status Update",
-  "description": "Weekly or bi-weekly project status meeting focusing on milestones and risks.",
+  "name": "Статус проекта",
+  "description": "Регулярная встреча по проекту: этапы и риски.",
   "sections": [
     {
       "title": "Meeting Date & Time",

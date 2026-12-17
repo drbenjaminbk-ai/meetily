@@ -12,6 +12,19 @@ export interface ModelInfo {
 export type ModelAccuracy = 'High' | 'Good' | 'Decent';
 export type ProcessingSpeed = 'Slow' | 'Medium' | 'Fast' | 'Very Fast';
 
+export const ACCURACY_LABELS: Record<ModelAccuracy, string> = {
+  High: 'высокая',
+  Good: 'хорошая',
+  Decent: 'средняя',
+};
+
+export const SPEED_LABELS: Record<ProcessingSpeed, string> = {
+  Slow: 'низкая',
+  Medium: 'средняя',
+  Fast: 'высокая',
+  'Very Fast': 'очень высокая',
+};
+
 export type ModelStatus =
   | 'Available'
   | 'Missing'
@@ -144,8 +157,8 @@ export function getModelIcon(accuracy: ModelAccuracy): string {
 export function getStatusColor(status: ModelStatus): string {
   if (status === 'Available') return 'green';
   if (status === 'Missing') return 'gray';
-  if (typeof status === 'object' && 'Downloading' in status) return 'blue';
-  if (typeof status === 'object' && 'Error' in status) return 'red';
+  if (typeof status === 'object' && 'Скачиваю' in status) return 'blue';
+  if (typeof status === 'object' && 'Ошибка' in status) return 'red';
   return 'gray';
 }
 
@@ -179,15 +192,15 @@ export function getModelPerformanceBadge(modelName: string): { label: string; co
   const type = getModelType(modelName);
   switch (type) {
     case 'f16':
-      return { label: 'Full Precision', color: 'blue' };
+      return { label: 'Полная', color: 'blue' };
     case 'q5_1':
-      return { label: 'Balanced+', color: 'green' };
+      return { label: 'Сжатая', color: 'green' };
     case 'q5_0':
-      return { label: 'Balanced', color: 'green' };
+      return { label: 'Сжатая', color: 'green' };
     case 'q4_0':
-      return { label: 'Fast', color: 'orange' };
+      return { label: 'Сжатая сильнее', color: 'orange' };
     default:
-      return { label: 'Standard', color: 'gray' };
+      return { label: 'Обычная', color: 'gray' };
   }
 }
 
@@ -200,42 +213,42 @@ export function getModelTagline(modelName: string, speed: ProcessingSpeed, accur
   let speedText = '';
   switch (speed) {
     case 'Very Fast':
-      speedText = 'Real time';
+      speedText = 'В реальном времени';
       break;
     case 'Fast':
-      speedText = 'Fast processing';
+      speedText = 'Быстрая';
       break;
     case 'Medium':
-      speedText = 'Moderate speed';
+      speedText = 'Средняя скорость';
       break;
     case 'Slow':
-      speedText = 'Slower processing';
+      speedText = 'Медленная';
       break;
   }
 
   // Key feature based on model and accuracy
   let featureText = '';
   if (baseName === 'large-v3') {
-    featureText = 'Most accurate';
+    featureText = 'самая точная';
   } else if (baseName === 'large-v3-turbo') {
-    featureText = 'Best accuracy with speed';
+    featureText = 'точная и быстрая';
   } else if (baseName === 'medium') {
-    featureText = accuracy === 'High' ? 'Professional quality' : 'Balanced quality';
+    featureText = accuracy === 'High' ? 'высокое качество' : 'среднее качество';
   } else if (baseName === 'small') {
-    featureText = 'Good accuracy';
+    featureText = 'хорошая точность';
   } else if (baseName === 'base') {
-    featureText = 'Balanced quality';
+    featureText = 'среднее качество';
   } else if (baseName === 'tiny') {
-    featureText = 'Fastest option';
+    featureText = 'самая быстрая';
   }
 
   // Add quantization note if applicable
   if (isQuantized) {
     const quantType = getModelType(modelName);
     if (quantType === 'q5_0') {
-      featureText += ', optimized';
+      featureText += ', сжатая';
     } else if (quantType === 'q4_0') {
-      featureText += ', ultra fast';
+      featureText += ', сжатая сильнее';
     }
   }
 

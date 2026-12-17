@@ -70,7 +70,7 @@ export function useTranscriptionModels(transcriptModelConfig: TranscriptModelCon
         .map((m) => ({
           provider: 'parakeet' as const,
           name: m.name,
-          displayName: `⚡ ${getModelDisplayInfo(m.name)?.manualInstall ? getModelDisplayName(m.name) : `Parakeet: ${m.name}`}`,
+          displayName: `⚡ ${getModelDisplayInfo(m.name)?.manualInstall ? getModelDisplayName(m.name) : `GigaAM: ${m.name}`}`,
           size_mb: m.size_mb,
         }));
       allModels.push(...availableParakeet);

@@ -1,6 +1,6 @@
 {
-      "name": "Retrospective (Agile)",
-      "description": "Sprint retrospective template for continuous improvement.",
+      "name": "Ретроспектива",
+      "description": "Итоги спринта и что улучшить.",
       "sections": [
         {
           "title": "Sprint",

@@ -35,7 +35,7 @@ export const useAudioPlayer = (audioPath: string | null) => {
       return true;
     } catch (error) {
       console.error('Error initializing AudioContext:', error);
-      setError('Failed to initialize audio');
+      setError('Не удалось включить звук');
       return false;
     }
   };
@@ -78,7 +78,7 @@ export const useAudioPlayer = (audioPath: string | null) => {
       });
       
       if (!result || result.length === 0) {
-        throw new Error('Empty audio data received');
+        throw new Error('Аудиофайл пустой');
       }
       
       console.log('Audio file read, size:', result.length, 'bytes');
@@ -103,7 +103,7 @@ export const useAudioPlayer = (audioPath: string | null) => {
           },
           error => {
             console.error('Audio decoding failed:', error);
-            reject(new Error('Failed to decode audio data: ' + error));
+            reject(new Error('Не удалось прочитать аудио: ' + error));
           }
         );
       });
@@ -122,7 +122,7 @@ export const useAudioPlayer = (audioPath: string | null) => {
           stack: error.stack,
         });
       }
-      setError('Failed to load audio file');
+      setError('Не удалось загрузить аудиофайл');
     }
   };
 
@@ -232,7 +232,7 @@ export const useAudioPlayer = (audioPath: string | null) => {
       rafRef.current = requestAnimationFrame(updateTime);
     } catch (error) {
       console.error('Error during playback:', error);
-      setError('Failed to play audio');
+      setError('Не удалось воспроизвести аудио');
       stopPlayback();
     }
   };

@@ -7,9 +7,13 @@ use tokio::sync::mpsc;
 use serde::{Serialize, Deserialize};
 use std::path::PathBuf;
 
-use super::recording_state::AudioChunk;
+use super::recording_state::{AudioChunk, DeviceType, RecordingWindow};
 use super::audio_processing::create_meeting_folder;
 use super::incremental_saver::IncrementalAudioSaver;
+
+/// Role names used in the track file names
+pub const TRACK_MICROPHONE: &str = "microphone";
+pub const TRACK_SYSTEM: &str = "system";
 
 /// Structured transcript segment for JSON export
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -22,6 +26,9 @@ pub struct TranscriptSegment {
     pub display_time: String,   // Formatted time for display like "[02:15]"
     pub confidence: f32,
     pub sequence_id: u64,
+    /// 'mic' or 'system'
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub speaker: Option<String>,
 }
 
 /// Meeting metadata structure
@@ -49,6 +56,9 @@ pub struct DeviceInfo {
 /// New recording saver using incremental saving strategy
 pub struct RecordingSaver {
     incremental_saver: Option<Arc<AsyncMutex<IncrementalAudioSaver>>>,
+    /// Separate microphone and system tracks. Cleared on the first error: an incomplete track
+    /// must not be published, or retranscription would silently lose speech.
+    track_savers: Arc<AsyncMutex<Option<[IncrementalAudioSaver; 2]>>>,
     meeting_folder: Option<PathBuf>,
     meeting_name: Option<String>,
     metadata: Option<MeetingMetadata>,
@@ -60,6 +70,7 @@ impl RecordingSaver {
     pub fn new() -> Self {
         Self {
             incremental_saver: None,
+            track_savers: Arc::new(AsyncMutex::new(None)),
             meeting_folder: None,
             meeting_name: None,
             metadata: None,
@@ -127,6 +138,7 @@ impl RecordingSaver {
             display_time: "[00:00]".to_string(),
             confidence: 1.0,
             sequence_id: 0,
+            speaker: None,
         };
         self.add_transcript_segment(segment);
     }
@@ -138,7 +150,7 @@ impl RecordingSaver {
     pub fn start_accumulation(
         &mut self,
         auto_save: bool,
-        mut receiver: mpsc::UnboundedReceiver<AudioChunk>,
+        mut receiver: mpsc::UnboundedReceiver<RecordingWindow>,
     ) {
         if auto_save {
             info!("Initializing incremental audio saver for recording (auto-save ENABLED)");
@@ -173,12 +185,14 @@ impl RecordingSaver {
         // Start accumulation task
         let is_saving_clone = self.is_saving.clone();
         let incremental_saver_arc = self.incremental_saver.clone();
+        let track_savers_arc = self.track_savers.clone();
         let save_audio = auto_save;
 
         tokio::spawn(async move {
             info!("Recording saver accumulation task started (save_audio: {})", save_audio);
 
-            while let Some(chunk) = receiver.recv().await {
+            while let Some(window) = receiver.recv().await {
+                let RecordingWindow { mixed: chunk, microphone, system } = window;
                 // Check if we should continue
                 let should_continue = if let Ok(is_saving) = is_saving_clone.lock() {
                     *is_saving
@@ -192,6 +206,26 @@ impl RecordingSaver {
 
                 // Only process audio chunks if auto_save is enabled
                 if save_audio {
+                    {
+                        let mut tracks_guard = track_savers_arc.lock().await;
+                        if let Some(tracks) = tracks_guard.as_mut() {
+                            let roles = [
+                                (microphone, DeviceType::Microphone),
+                                (system, DeviceType::System),
+                            ];
+                            let mut failed = false;
+                            for (saver, (data, device_type)) in tracks.iter_mut().zip(roles) {
+                                let track_chunk =
+                                    AudioChunk { data, device_type, ..chunk.clone_header() };
+                                failed |= saver.add_chunk(track_chunk).is_err();
+                            }
+                            if failed {
+                                warn!("Role tracks disabled for this recording; mixed audio continues");
+                                *tracks_guard = None;
+                            }
+                        }
+                    }
+
                     // Add chunk to incremental saver
                     if let Some(saver_arc) = &incremental_saver_arc {
                         let mut saver_guard = saver_arc.lock().await;
@@ -232,6 +266,18 @@ impl RecordingSaver {
         if create_checkpoints {
             let incremental_saver = IncrementalAudioSaver::new(meeting_folder.clone(), 48000)?;
             self.incremental_saver = Some(Arc::new(AsyncMutex::new(incremental_saver)));
+            self.track_savers = Arc::new(AsyncMutex::new(match (
+                IncrementalAudioSaver::for_track(meeting_folder.clone(), TRACK_MICROPHONE, 48000),
+                IncrementalAudioSaver::for_track(meeting_folder.clone(), TRACK_SYSTEM, 48000),
+            ) {
+                (Ok(microphone), Ok(system)) => {
+                    Some([microphone, system])
+                }
+                _ => {
+                    warn!("Could not prepare role tracks; only mixed audio will be saved");
+                    None
+                }
+            }));
             info!("Incremental audio saver initialized");
         } else {
             info!("⚠️  Skipped incremental audio saver (auto-save disabled)");
@@ -389,6 +435,15 @@ impl RecordingSaver {
             error!("No incremental saver initialized - cannot save recording");
             return Err("No incremental saver initialized".to_string());
         };
+
+        // Role tracks are optional: retranscription falls back to the mixed audio without them
+        if let Some(mut tracks) = self.track_savers.lock().await.take() {
+            for saver in tracks.iter_mut() {
+                if saver.finalize().await.is_err() {
+                    warn!("Failed to finalize a role track");
+                }
+            }
+        }
 
         // Save final transcripts.json with validation
         if let Some(folder) = &self.meeting_folder {

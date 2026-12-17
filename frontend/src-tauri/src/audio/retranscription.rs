@@ -4,6 +4,9 @@ use crate::audio::decoder::decode_audio_file;
 use crate::audio::vad::get_speech_chunks_with_progress;
 use super::common::{create_transcript_segments, split_segment_at_silence, write_transcripts_json};
 use super::constants::AUDIO_EXTENSIONS;
+use super::echo_filter::{find_echo, RolePhrase, SPEAKER_MIC, SPEAKER_SYSTEM};
+use super::incremental_saver::track_file_name;
+use super::recording_saver::{TRACK_MICROPHONE, TRACK_SYSTEM};
 use crate::config::{DEFAULT_WHISPER_MODEL, DEFAULT_PARAKEET_MODEL};
 use crate::parakeet_engine::ParakeetEngine;
 use crate::state::AppState;
@@ -169,6 +172,18 @@ fn find_audio_file(folder: &Path) -> Result<PathBuf> {
     Err(anyhow!("No audio file found in: {}", folder.display()))
 }
 
+/// Audio to transcribe, with the speaker it belongs to.
+/// The two role tracks keep the speakers; the mixed recording is the fallback.
+fn transcription_sources(folder: &Path, mixed: &Path) -> Vec<(PathBuf, Option<&'static str>)> {
+    let microphone = folder.join(track_file_name(TRACK_MICROPHONE));
+    let system = folder.join(track_file_name(TRACK_SYSTEM));
+    if microphone.exists() && system.exists() {
+        vec![(microphone, Some(SPEAKER_MIC)), (system, Some(SPEAKER_SYSTEM))]
+    } else {
+        vec![(mixed.to_path_buf(), None)]
+    }
+}
+
 /// Internal function to run retranscription
 async fn run_retranscription<R: Runtime>(
     app: AppHandle<R>,
@@ -189,79 +204,87 @@ async fn run_retranscription<R: Runtime>(
         meeting_id, language, model, provider
     );
 
-    // Emit progress: decoding
-    emit_progress(&app, &meeting_id, "decoding", 5, "Decoding audio file...");
+    let mut duration_seconds = 0.0f64;
+    let mut speech_segments: Vec<(crate::audio::vad::SpeechSegment, Option<&'static str>)> = Vec::new();
 
-    // Check for cancellation
-    if RETRANSCRIPTION_CANCELLED.load(Ordering::SeqCst) {
-        return Err(anyhow!("Retranscription cancelled"));
+    for (source_path, speaker) in transcription_sources(&folder_path, &audio_path) {
+        // Emit progress: decoding
+        emit_progress(&app, &meeting_id, "decoding", 5, "Читаю аудиофайл...");
+
+        // Check for cancellation
+        if RETRANSCRIPTION_CANCELLED.load(Ordering::SeqCst) {
+            return Err(anyhow!("Retranscription cancelled"));
+        }
+
+        // Decode the audio file (CPU-intensive, run in blocking task)
+        let path_for_decode = source_path.clone();
+        let decoded = tokio::task::spawn_blocking(move || {
+            decode_audio_file(&path_for_decode)
+        })
+        .await
+        .map_err(|e| anyhow!("Decode task panicked: {}", e))??;
+        duration_seconds = duration_seconds.max(decoded.duration_seconds);
+
+        info!(
+            "Decoded audio: {:.2}s, {}Hz, {} channels",
+            decoded.duration_seconds, decoded.sample_rate, decoded.channels
+        );
+
+        emit_progress(&app, &meeting_id, "decoding", 15, "Преобразую звук...");
+
+        // Check for cancellation
+        if RETRANSCRIPTION_CANCELLED.load(Ordering::SeqCst) {
+            return Err(anyhow!("Retranscription cancelled"));
+        }
+
+        // Convert to 16kHz mono format (CPU-intensive, run in blocking task)
+        let audio_samples = tokio::task::spawn_blocking(move || {
+            decoded.to_whisper_format()
+        })
+        .await
+        .map_err(|e| anyhow!("Resample task panicked: {}", e))?;
+        info!("Converted to 16kHz mono format: {} samples", audio_samples.len());
+
+        emit_progress(&app, &meeting_id, "vad", 20, "Ищу речь...");
+
+        // Check for cancellation
+        if RETRANSCRIPTION_CANCELLED.load(Ordering::SeqCst) {
+            return Err(anyhow!("Retranscription cancelled"));
+        }
+
+        // Use VAD to find natural speech boundaries (same approach as live transcription)
+        // IMPORTANT: Run VAD in a blocking task to avoid blocking the async runtime
+        // For large files (35+ minutes), VAD processing can take several minutes
+        let app_for_vad = app.clone();
+        let meeting_id_for_vad = meeting_id.clone();
+
+        let source_segments = tokio::task::spawn_blocking(move || {
+            get_speech_chunks_with_progress(
+                &audio_samples,
+                VAD_REDEMPTION_TIME_MS,
+                |vad_progress, segments_found| {
+                    // Map VAD progress (0-100) to overall progress (20-25)
+                    let overall_progress = 20 + (vad_progress as f32 * 0.05) as u32;
+                    emit_progress(
+                        &app_for_vad,
+                        &meeting_id_for_vad,
+                        "vad",
+                        overall_progress,
+                        &format!("Ищу речь... {}% (найдено фрагментов: {})", vad_progress, segments_found),
+                    );
+
+                    // Return false to cancel if cancellation requested
+                    !RETRANSCRIPTION_CANCELLED.load(Ordering::SeqCst)
+                },
+            )
+        })
+        .await
+        .map_err(|e| anyhow!("VAD task panicked: {}", e))?
+        .map_err(|e| anyhow!("VAD processing failed: {}", e))?;
+
+        speech_segments.extend(source_segments.into_iter().map(|segment| (segment, speaker)));
     }
-
-    // Decode the audio file (CPU-intensive, run in blocking task)
-    let path_for_decode = audio_path.clone();
-    let decoded = tokio::task::spawn_blocking(move || {
-        decode_audio_file(&path_for_decode)
-    })
-    .await
-    .map_err(|e| anyhow!("Decode task panicked: {}", e))??;
-    let duration_seconds = decoded.duration_seconds;
-
-    info!(
-        "Decoded audio: {:.2}s, {}Hz, {} channels",
-        duration_seconds, decoded.sample_rate, decoded.channels
-    );
-
-    emit_progress(&app, &meeting_id, "decoding", 15, "Converting audio format...");
-
-    // Check for cancellation
-    if RETRANSCRIPTION_CANCELLED.load(Ordering::SeqCst) {
-        return Err(anyhow!("Retranscription cancelled"));
-    }
-
-    // Convert to 16kHz mono format (CPU-intensive, run in blocking task)
-    let audio_samples = tokio::task::spawn_blocking(move || {
-        decoded.to_whisper_format()
-    })
-    .await
-    .map_err(|e| anyhow!("Resample task panicked: {}", e))?;
-    info!("Converted to 16kHz mono format: {} samples", audio_samples.len());
-
-    emit_progress(&app, &meeting_id, "vad", 20, "Detecting speech segments...");
-
-    // Check for cancellation
-    if RETRANSCRIPTION_CANCELLED.load(Ordering::SeqCst) {
-        return Err(anyhow!("Retranscription cancelled"));
-    }
-
-    // Use VAD to find natural speech boundaries (same approach as live transcription)
-    // IMPORTANT: Run VAD in a blocking task to avoid blocking the async runtime
-    // For large files (35+ minutes), VAD processing can take several minutes
-    let app_for_vad = app.clone();
-    let meeting_id_for_vad = meeting_id.clone();
-
-    let speech_segments = tokio::task::spawn_blocking(move || {
-        get_speech_chunks_with_progress(
-            &audio_samples,
-            VAD_REDEMPTION_TIME_MS,
-            |vad_progress, segments_found| {
-                // Map VAD progress (0-100) to overall progress (20-25)
-                let overall_progress = 20 + (vad_progress as f32 * 0.05) as u32;
-                emit_progress(
-                    &app_for_vad,
-                    &meeting_id_for_vad,
-                    "vad",
-                    overall_progress,
-                    &format!("Detecting speech segments... {}% ({} found)", vad_progress, segments_found),
-                );
-
-                // Return false to cancel if cancellation requested
-                !RETRANSCRIPTION_CANCELLED.load(Ordering::SeqCst)
-            },
-        )
-    })
-    .await
-    .map_err(|e| anyhow!("VAD task panicked: {}", e))?
-    .map_err(|e| anyhow!("VAD processing failed: {}", e))?;
+    speech_segments.sort_by(|(a, _), (b, _)| a.start_timestamp_ms.total_cmp(&b.start_timestamp_ms));
 
     let total_segments = speech_segments.len();
     info!("VAD detected {} speech segments (redemption_time={}ms)", total_segments, VAD_REDEMPTION_TIME_MS);
@@ -269,7 +292,7 @@ async fn run_retranscription<R: Runtime>(
     // Diagnostic: log segment duration distribution
     if !speech_segments.is_empty() {
         let durations_ms: Vec<f64> = speech_segments.iter()
-            .map(|s| s.end_timestamp_ms - s.start_timestamp_ms)
+            .map(|(s, _)| s.end_timestamp_ms - s.start_timestamp_ms)
             .collect();
         let total_speech_ms: f64 = durations_ms.iter().sum();
         let avg_duration = total_speech_ms / durations_ms.len() as f64;
@@ -282,7 +305,7 @@ async fn run_retranscription<R: Runtime>(
             (total_speech_ms / 1000.0 / duration_seconds) * 100.0
         );
         // Log first 10 segments for detailed inspection
-        for (i, seg) in speech_segments.iter().take(10).enumerate() {
+        for (i, (seg, _)) in speech_segments.iter().take(10).enumerate() {
             let dur = seg.end_timestamp_ms - seg.start_timestamp_ms;
             debug!("  Segment {}: {:.0}ms-{:.0}ms ({:.0}ms, {} samples)",
                 i, seg.start_timestamp_ms, seg.end_timestamp_ms, dur, seg.samples.len());
@@ -294,10 +317,10 @@ async fn run_retranscription<R: Runtime>(
 
     if total_segments == 0 {
         warn!("No speech detected in audio");
-        return Err(anyhow!("No speech detected in audio file"));
+        return Err(anyhow!("В записи не найдена речь"));
     }
 
-    emit_progress(&app, &meeting_id, "transcribing", 25, "Loading transcription engine...");
+    emit_progress(&app, &meeting_id, "transcribing", 25, "Загружаю модель распознавания...");
 
     // Initialize the appropriate engine once (not per-segment)
     let whisper_engine = if !use_parakeet {
@@ -316,8 +339,8 @@ async fn run_retranscription<R: Runtime>(
     // for the lowest-energy window near the target split point and cut there.
     const MAX_SEGMENT_SAMPLES: usize = 25 * 16000; // 25 seconds at 16kHz
 
-    let mut processable_segments: Vec<crate::audio::vad::SpeechSegment> = Vec::new();
-    for segment in &speech_segments {
+    let mut processable_segments: Vec<(crate::audio::vad::SpeechSegment, Option<&'static str>)> = Vec::new();
+    for (segment, speaker) in &speech_segments {
         if segment.samples.len() > MAX_SEGMENT_SAMPLES {
             debug!(
                 "Splitting large segment ({:.0}ms, {} samples) at silence boundaries",
@@ -327,20 +350,23 @@ async fn run_retranscription<R: Runtime>(
 
             let sub_segments = split_segment_at_silence(segment, MAX_SEGMENT_SAMPLES);
             debug!("Split into {} sub-segments", sub_segments.len());
-            processable_segments.extend(sub_segments);
+            processable_segments.extend(sub_segments.into_iter().map(|sub| (sub, *speaker)));
         } else {
-            processable_segments.push(segment.clone());
+            processable_segments.push((segment.clone(), *speaker));
         }
     }
+
+    processable_segments.sort_by(|(a, _), (b, _)| a.start_timestamp_ms.total_cmp(&b.start_timestamp_ms));
 
     let processable_count = processable_segments.len();
     info!("Processing {} segments (after splitting)", processable_count);
 
     // Process each speech segment with progress updates
     let mut all_transcripts: Vec<(String, f64, f64)> = Vec::new(); // (text, start_ms, end_ms)
+    let mut speakers: Vec<Option<&'static str>> = Vec::new(); // parallel to all_transcripts
     let mut total_confidence = 0.0f32;
 
-    for (i, segment) in processable_segments.iter().enumerate() {
+    for (i, (segment, speaker)) in processable_segments.iter().enumerate() {
         // Check for cancellation before each segment
         if RETRANSCRIPTION_CANCELLED.load(Ordering::SeqCst) {
             return Err(anyhow!("Retranscription cancelled"));
@@ -355,7 +381,7 @@ async fn run_retranscription<R: Runtime>(
             "transcribing",
             progress,
             &format!(
-                "Transcribing segment {} of {} ({:.1}s)...",
+                "Распознаю фрагмент {} из {} ({:.1} с)...",
                 i + 1,
                 processable_count,
                 segment_duration_sec
@@ -394,6 +420,7 @@ async fn run_retranscription<R: Runtime>(
                 if trimmed.len() > 80 { let mut end = 80; while !trimmed.is_char_boundary(end) { end -= 1; } &trimmed[..end] } else { trimmed }
             );
             all_transcripts.push((text, segment.start_timestamp_ms, segment.end_timestamp_ms));
+            speakers.push(*speaker);
             total_confidence += conf;
         } else {
             debug!("Segment {}/{}: {:.1}s — empty transcription", i + 1, processable_count, segment_duration_sec);
@@ -417,10 +444,26 @@ async fn run_retranscription<R: Runtime>(
         return Err(anyhow!("Retranscription cancelled"));
     }
 
-    emit_progress(&app, &meeting_id, "saving", 80, "Saving transcripts...");
+    emit_progress(&app, &meeting_id, "saving", 80, "Сохраняю расшифровку...");
 
     // Create transcript segments with proper timestamps from VAD
-    let segments = create_transcript_segments(&all_transcripts);
+    let phrases: Vec<RolePhrase> = all_transcripts
+        .iter()
+        .zip(&speakers)
+        .map(|((text, start_ms, end_ms), speaker)| RolePhrase {
+            text,
+            start: start_ms / 1000.0,
+            end: end_ms / 1000.0,
+            speaker: *speaker,
+        })
+        .collect();
+    let echo = find_echo(&phrases);
+    let mut segments = create_transcript_segments(&all_transcripts);
+    for (segment, speaker) in segments.iter_mut().zip(&speakers) {
+        segment.speaker = speaker.map(str::to_string);
+    }
+    let mut is_echo = echo.into_iter();
+    segments.retain(|_| !is_echo.next().unwrap_or(false));
 
     // Save to database
     let app_state = app
@@ -442,8 +485,8 @@ async fn run_retranscription<R: Runtime>(
 
     for segment in &segments {
         sqlx::query(
-            "INSERT INTO transcripts (id, meeting_id, transcript, timestamp, audio_start_time, audio_end_time, duration)
-             VALUES (?, ?, ?, ?, ?, ?, ?)"
+            "INSERT INTO transcripts (id, meeting_id, transcript, timestamp, audio_start_time, audio_end_time, duration, speaker)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?)"
         )
         .bind(&segment.id)
         .bind(&meeting_id)
@@ -452,6 +495,7 @@ async fn run_retranscription<R: Runtime>(
         .bind(segment.audio_start_time)
         .bind(segment.audio_end_time)
         .bind(segment.duration)
+        .bind(&segment.speaker)
         .execute(&mut *tx)
         .await
         .map_err(|e| anyhow!("Failed to insert transcript: {}", e))?;
@@ -467,7 +511,7 @@ async fn run_retranscription<R: Runtime>(
     );
 
     // Write updated transcripts.json and metadata.json to the meeting folder
-    emit_progress(&app, &meeting_id, "saving", 90, "Writing transcript files...");
+    emit_progress(&app, &meeting_id, "saving", 90, "Записываю расшифровку...");
 
     if let Err(e) = write_transcripts_json(&folder_path, &segments) {
         warn!("Failed to write transcripts.json: {}", e);
@@ -489,7 +533,7 @@ async fn run_retranscription<R: Runtime>(
         warn!("Failed to update metadata.json: {}", e);
     }
 
-    emit_progress(&app, &meeting_id, "complete", 100, "Retranscription complete");
+    emit_progress(&app, &meeting_id, "complete", 100, "Готово");
 
     Ok(RetranscriptionResult {
         meeting_id,

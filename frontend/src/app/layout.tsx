@@ -133,8 +133,8 @@ export default function RootLayout({
     const betaFeatures = loadBetaFeatures();
 
     if (!betaFeatures.importAndRetranscribe) {
-      toast.error('Beta feature disabled', {
-        description: 'Enable "Import Audio & Retranscribe" in Settings > Beta to use this feature.'
+      toast.error('Функция выключена', {
+        description: 'Чтобы ей пользоваться, включите «Импорт аудио и повторное распознавание» в настройках, раздел «Бета».'
       });
       return;
     }
@@ -150,8 +150,8 @@ export default function RootLayout({
       setImportFilePath(audioFile);
       setShowImportDialog(true);
     } else if (paths.length > 0) {
-      toast.error('Please drop an audio file', {
-        description: `Supported formats: ${getAudioFormatsDisplayList()}`
+      toast.error('Перетащите сюда аудиофайл', {
+        description: `Поддерживаются форматы: ${getAudioFormatsDisplayList()}`
       });
     }
   }, []);
@@ -231,7 +231,7 @@ export default function RootLayout({
   }
 
   return (
-    <html lang="en">
+    <html lang="ru">
       <body className={`${sourceSans3.variable} font-sans antialiased`}>
         <AnalyticsProvider>
           <RecordingStateProvider>

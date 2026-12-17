@@ -134,7 +134,7 @@ pub fn validate_audio_file(path: &Path) -> Result<AudioFileInfo> {
 
     if !AUDIO_EXTENSIONS.contains(&extension.as_str()) {
         return Err(anyhow!(
-            "Unsupported format: .{}. Supported: {}",
+            "Формат .{} не поддерживается. Подойдут: {}",
             extension,
             AUDIO_EXTENSIONS.join(", ")
         ));
@@ -148,7 +148,7 @@ pub fn validate_audio_file(path: &Path) -> Result<AudioFileInfo> {
     // Check file size limit
     if size_bytes > MAX_FILE_SIZE_BYTES {
         return Err(anyhow!(
-            "File too large: {:.2}GB. Maximum supported size is {}GB",
+            "Файл слишком большой: {:.2} ГБ. Можно не больше {} ГБ",
             size_bytes as f64 / (1024.0 * 1024.0 * 1024.0),
             MAX_FILE_SIZE_BYTES / (1024 * 1024 * 1024)
         ));
@@ -158,7 +158,7 @@ pub fn validate_audio_file(path: &Path) -> Result<AudioFileInfo> {
     let filename = path
         .file_stem()
         .and_then(|s| s.to_str())
-        .unwrap_or("Imported Audio")
+        .unwrap_or("Импортированная запись")
         .to_string();
 
     // Try fast metadata-only validation first
@@ -228,7 +228,7 @@ fn extract_duration_from_metadata(path: &Path) -> Result<f64> {
         .tracks()
         .iter()
         .find(|t| t.codec_params.codec != CODEC_TYPE_NULL)
-        .ok_or_else(|| anyhow!("No audio track found in file"))?;
+        .ok_or_else(|| anyhow!("В файле нет звука"))?;
 
     // Extract duration from metadata
     let sample_rate = track
@@ -332,7 +332,7 @@ async fn run_import<R: Runtime>(
     // Determine which provider to use (default to whisper)
     let use_parakeet = provider.as_deref() == Some("parakeet");
 
-    emit_progress(&app, "copying", 5, "Creating meeting folder...");
+    emit_progress(&app, "copying", 5, "Создаю папку встречи...");
 
     // Check for cancellation
     if IMPORT_CANCELLED.load(Ordering::SeqCst) {
@@ -344,7 +344,7 @@ async fn run_import<R: Runtime>(
     let meeting_folder = create_meeting_folder(&base_folder, &title, false)?;
 
     // Copy audio file to meeting folder
-    emit_progress(&app, "copying", 10, "Copying audio file...");
+    emit_progress(&app, "copying", 10, "Копирую аудиофайл...");
 
     let dest_filename = format!(
         "audio.{}",
@@ -371,7 +371,7 @@ async fn run_import<R: Runtime>(
         return Err(anyhow!("Import cancelled"));
     }
 
-    emit_progress(&app, "decoding", 15, "Decoding audio file...");
+    emit_progress(&app, "decoding", 15, "Читаю аудиофайл...");
 
     // Decode the audio file with progress updates
     let app_for_decode = app.clone();
@@ -394,7 +394,7 @@ async fn run_import<R: Runtime>(
         duration_seconds, decoded.sample_rate, decoded.channels
     );
 
-    emit_progress(&app, "resampling", 20, "Converting audio format...");
+    emit_progress(&app, "resampling", 20, "Преобразую звук...");
 
     // Check for cancellation
     if IMPORT_CANCELLED.load(Ordering::SeqCst) {
@@ -420,7 +420,7 @@ async fn run_import<R: Runtime>(
         audio_samples.len()
     );
 
-    emit_progress(&app, "vad", 25, "Detecting speech segments...");
+    emit_progress(&app, "vad", 25, "Ищу речь...");
 
     // Check for cancellation
     if IMPORT_CANCELLED.load(Ordering::SeqCst) {
@@ -442,7 +442,7 @@ async fn run_import<R: Runtime>(
                     "vad",
                     overall_progress,
                     &format!(
-                        "Detecting speech segments... {}% ({} found)",
+                        "Ищу речь... {}% (найдено фрагментов: {})",
                         vad_progress, segments_found
                     ),
                 );
@@ -490,7 +490,7 @@ async fn run_import<R: Runtime>(
         let _ = app.emit(
             "import-warning",
             ImportWarning {
-                warning: "No speech detected in audio file".to_string(),
+                warning: "В аудиофайле не найдена речь".to_string(),
                 details: Some(
                     "The file was imported successfully, but VAD did not detect any speech. \
                      The meeting was created but contains no transcripts.".to_string()
@@ -506,7 +506,7 @@ async fn run_import<R: Runtime>(
         return Err(anyhow!("Import cancelled"));
     }
 
-    emit_progress(&app, "transcribing", 30, "Loading transcription engine...");
+    emit_progress(&app, "transcribing", 30, "Загружаю модель распознавания...");
 
     // Initialize the appropriate engine
     let whisper_engine = if !use_parakeet && total_segments > 0 {
@@ -562,7 +562,7 @@ async fn run_import<R: Runtime>(
             "transcribing",
             progress,
             &format!(
-                "Transcribing segment {} of {} ({:.1}s)...",
+                "Распознаю фрагмент {} из {} ({:.1} с)...",
                 i + 1,
                 processable_count,
                 segment_duration_sec
@@ -628,7 +628,7 @@ async fn run_import<R: Runtime>(
         return Err(anyhow!("Import cancelled"));
     }
 
-    emit_progress(&app, "saving", 85, "Creating meeting...");
+    emit_progress(&app, "saving", 85, "Создаю встречу...");
 
     // Create transcript segments
     let segments = create_transcript_segments(&all_transcripts);
@@ -647,7 +647,7 @@ async fn run_import<R: Runtime>(
     .await?;
 
     // Write transcripts.json and metadata.json to the meeting folder
-    emit_progress(&app, "saving", 90, "Writing transcript files...");
+    emit_progress(&app, "saving", 90, "Записываю расшифровку...");
 
     if let Err(e) = write_transcripts_json(&meeting_folder, &segments) {
         warn!("Failed to write transcripts.json: {}", e);
@@ -664,7 +664,7 @@ async fn run_import<R: Runtime>(
         warn!("Failed to write metadata.json: {}", e);
     }
 
-    emit_progress(&app, "complete", 100, "Import complete");
+    emit_progress(&app, "complete", 100, "Импорт завершён");
 
     Ok(ImportResult {
         meeting_id,
@@ -720,8 +720,8 @@ async fn create_meeting_with_transcripts(
     // Insert transcripts
     for segment in segments {
         sqlx::query(
-            "INSERT INTO transcripts (id, meeting_id, transcript, timestamp, audio_start_time, audio_end_time, duration)
-             VALUES (?, ?, ?, ?, ?, ?, ?)",
+            "INSERT INTO transcripts (id, meeting_id, transcript, timestamp, audio_start_time, audio_end_time, duration, speaker)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
         )
         .bind(&segment.id)
         .bind(&meeting_id)
@@ -730,6 +730,7 @@ async fn create_meeting_with_transcripts(
         .bind(segment.audio_start_time)
         .bind(segment.audio_end_time)
         .bind(segment.duration)
+        .bind(&segment.speaker)
         .execute(&mut *tx)
         .await
         .map_err(|e| anyhow!("Failed to insert transcript: {}", e))?;
@@ -927,7 +928,7 @@ pub async fn select_and_validate_audio_command<R: Runtime>(
         app_clone
             .dialog()
             .file()
-            .add_filter("Audio Files", &AUDIO_EXTENSIONS.iter().map(|s| *s).collect::<Vec<_>>())
+            .add_filter("Аудиофайлы", &AUDIO_EXTENSIONS.iter().map(|s| *s).collect::<Vec<_>>())
             .blocking_pick_file()
     })
     .await
@@ -1182,6 +1183,7 @@ mod tests {
                 audio_start_time: Some(0.0),
                 audio_end_time: Some(1.5),
                 duration: Some(1.5),
+                speaker: None,
             },
             TranscriptSegment {
                 id: "t-2".to_string(),
@@ -1190,6 +1192,7 @@ mod tests {
                 audio_start_time: Some(2.0),
                 audio_end_time: Some(3.5),
                 duration: Some(1.5),
+                speaker: None,
             },
         ];
 

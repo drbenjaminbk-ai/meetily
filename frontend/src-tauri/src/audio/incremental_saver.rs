@@ -14,6 +14,11 @@ struct AudioData {
     // sample_rate: u32,
 }
 
+/// File name of a role track inside the meeting folder
+pub fn track_file_name(role: &str) -> String {
+    format!("audio_{role}.mp4")
+}
+
 /// Incremental audio saver that writes checkpoints every 30 seconds
 /// to minimize memory usage and enable crash recovery
 pub struct IncrementalAudioSaver {
@@ -22,6 +27,7 @@ pub struct IncrementalAudioSaver {
     checkpoint_count: u32,
     checkpoints_dir: PathBuf,
     meeting_folder: PathBuf,
+    output_name: String,
     sample_rate: u32,
 }
 
@@ -45,6 +51,24 @@ impl IncrementalAudioSaver {
             checkpoint_count: 0,
             checkpoints_dir,
             meeting_folder,
+            output_name: "audio.mp4".to_string(),
+            sample_rate,
+        })
+    }
+
+    /// Saver for a single role track (`audio_<role>.mp4`) next to the mixed recording.
+    /// It has its own checkpoint folder: crash recovery merges everything in `.checkpoints`.
+    pub fn for_track(meeting_folder: PathBuf, role: &str, sample_rate: u32) -> Result<Self> {
+        let checkpoints_dir = meeting_folder.join(format!(".checkpoints_{role}"));
+        std::fs::create_dir_all(&checkpoints_dir)?;
+
+        Ok(Self {
+            checkpoint_buffer: Vec::new(),
+            checkpoint_interval_samples: sample_rate as usize * 30,
+            checkpoint_count: 0,
+            checkpoints_dir,
+            meeting_folder,
+            output_name: track_file_name(role),
             sample_rate,
         })
     }
@@ -129,7 +153,7 @@ impl IncrementalAudioSaver {
         }
 
         // Merge all checkpoints using FFmpeg concat
-        let final_audio_path = self.meeting_folder.join("audio.mp4");
+        let final_audio_path = self.meeting_folder.join(&self.output_name);
         self.merge_checkpoints(&final_audio_path).await?;
 
         // Clean up checkpoints directory

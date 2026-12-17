@@ -37,6 +37,7 @@ function convertTranscriptsToSegments(transcripts: Transcript[]): TranscriptSegm
         endTime: t.audio_end_time,
         text: t.text,
         confidence: t.confidence,
+      speaker: t.speaker,
     }));
 }
 
@@ -92,7 +93,7 @@ export function usePaginatedTranscripts({
         } catch (err) {
             if (!isCurrentRequest(requestId)) return null;
             console.error('Failed to load meeting metadata:', err);
-            setError('Failed to load meeting details');
+            setError('Не удалось загрузить встречу');
             return null;
         }
     }, [meetingId, isCurrentRequest]);
@@ -141,7 +142,7 @@ export function usePaginatedTranscripts({
         } catch (err) {
             if (!isCurrentRequest(requestId)) return [];
             console.error('Failed to load transcripts:', err);
-            setError('Failed to load transcripts');
+            setError('Не удалось загрузить расшифровку');
             return [];
         }
     }, [meetingId, isCurrentRequest]);

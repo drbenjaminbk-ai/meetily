@@ -1,3 +1,4 @@
+import { hasSpeakerRoles, speakerPrefix } from '@/lib/speaker';
 import { useCallback, RefObject } from 'react';
 import { MeetingSummary, Transcript } from '@/types';
 import { BlockNoteSummaryViewRef } from '@/components/AISummary/BlockNoteSummaryView';
@@ -52,7 +53,7 @@ export function useCopyOperations({
       return allData.transcripts;
     } catch (error) {
       console.error('❌ Error fetching all transcripts:', error);
-      toast.error('Failed to fetch transcripts for copying');
+      toast.error('Не удалось загрузить расшифровку для копирования');
       return [];
     }
   }, []);
@@ -64,7 +65,7 @@ export function useCopyOperations({
     const allTranscripts = await fetchAllTranscripts(meeting.id);
 
     if (!allTranscripts.length) {
-      const error_msg = 'No transcripts available to copy';
+      const error_msg = 'Копировать нечего: расшифровки нет';
       console.log(error_msg);
       toast.error(error_msg);
       return;
@@ -84,14 +85,15 @@ export function useCopyOperations({
       return `[${mins.toString().padStart(2, '0')}:${secs.toString().padStart(2, '0')}]`;
     };
 
-    const header = `# Transcript of the Meeting: ${meeting.id} - ${meetingTitle ?? meeting.title}\n\n`;
-    const date = `## Date: ${new Date(meeting.created_at).toLocaleDateString()}\n\n`;
+    const header = `# Расшифровка встречи: ${meetingTitle ?? meeting.title}\n\n`;
+    const date = `## Дата: ${new Date(meeting.created_at).toLocaleDateString('ru-RU')}\n\n`;
+    const showRoles = hasSpeakerRoles(allTranscripts);
     const fullTranscript = allTranscripts
-      .map(t => `${formatTime(t.audio_start_time, t.timestamp)} ${t.text}  `)
+      .map(t => `${formatTime(t.audio_start_time, t.timestamp)} ${speakerPrefix(t, showRoles)}${t.text}  `)
       .join('\n');
 
     await navigator.clipboard.writeText(header + date + fullTranscript);
-    toast.success("Transcript copied to clipboard");
+    toast.success('Расшифровка скопирована');
 
     // Track copy analytics
     const wordCount = allTranscripts
@@ -108,7 +110,7 @@ export function useCopyOperations({
   // Copy summary to clipboard
   const handleCopySummary = useCallback(async () => {
     if (!hasVisibleSummaryContent(aiSummary)) {
-      toast.error('No summary content available to copy');
+      toast.error('Копировать нечего: саммари нет');
       return;
     }
     try {
@@ -157,19 +159,19 @@ export function useCopyOperations({
       // If still no summary content, show message
       if (!summaryMarkdown.trim()) {
         console.error('❌ No summary content available to copy');
-        toast.error('No summary content available to copy');
+        toast.error('Копировать нечего: саммари нет');
         return;
       }
 
       // Build metadata header
-      const header = `# Meeting Summary: ${meetingTitle}\n\n`;
-      const metadata = `**Meeting ID:** ${meeting.id}\n**Date:** ${new Date(meeting.created_at).toLocaleDateString('en-US', {
+      const header = `# Саммари встречи: ${meetingTitle}\n\n`;
+      const metadata = `**Дата:** ${new Date(meeting.created_at).toLocaleDateString('ru-RU', {
         year: 'numeric',
         month: 'long',
         day: 'numeric',
         hour: '2-digit',
         minute: '2-digit'
-      })}\n**Copied on:** ${new Date().toLocaleDateString('en-US', {
+      })}\n**Скопировано:** ${new Date().toLocaleDateString('ru-RU', {
         year: 'numeric',
         month: 'long',
         day: 'numeric',
@@ -181,7 +183,7 @@ export function useCopyOperations({
       await navigator.clipboard.writeText(fullMarkdown);
 
       console.log('✅ Successfully copied to clipboard!');
-      toast.success("Summary copied to clipboard");
+      toast.success('Саммари скопировано');
 
       // Track copy analytics
       await Analytics.trackCopy('summary', {
@@ -190,7 +192,7 @@ export function useCopyOperations({
       });
     } catch (error) {
       console.error('❌ Failed to copy summary:', error);
-      toast.error("Failed to copy summary");
+      toast.error('Не удалось скопировать саммари');
     }
   }, [aiSummary, meetingTitle, meeting, blockNoteSummaryRef]);
 

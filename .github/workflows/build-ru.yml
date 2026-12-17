@@ -19,6 +19,31 @@ env:
   TARGET: aarch64-apple-darwin
 
 jobs:
+  # Fast checks that do not need a Mac
+  checks:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Echo filter tests
+        run: |
+          rustc --edition 2021 --test frontend/src-tauri/src/audio/echo_filter.rs -o "$RUNNER_TEMP/echo_filter"
+          "$RUNNER_TEMP/echo_filter"
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 9.15.9
+          run_install: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: pnpm
+          cache-dependency-path: frontend/pnpm-lock.yaml
+      - name: Type check
+        working-directory: frontend
+        run: |
+          pnpm install --frozen-lockfile
+          pnpm exec tsc --noEmit
+
   build:
     # Apple Silicon runners are often out of capacity. The Intel runner cross-compiles the same app.
     strategy:
