@@ -142,8 +142,8 @@ export function getModelDisplayInfo(modelName: string): ModelDisplayInfo | null 
 export function getStatusColor(status: ModelStatus): string {
   if (status === 'Available') return 'green';
   if (status === 'Missing') return 'gray';
-  if (typeof status === 'object' && 'Скачиваю' in status) return 'blue';
-  if (typeof status === 'object' && 'Ошибка' in status) return 'red';
+  if (typeof status === 'object' && 'Downloading' in status) return 'blue';
+  if (typeof status === 'object' && 'Error' in status) return 'red';
   return 'gray';
 }
 

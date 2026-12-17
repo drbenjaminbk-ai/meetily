@@ -108,7 +108,7 @@ export function ModelManager({
 
         const model = modelList.find(candidate => candidate.name === modelName);
 
-        const isStillDownloading = typeof model?.status === 'object' && 'Скачиваю' in model.status;
+        const isStillDownloading = typeof model?.status === 'object' && 'Downloading' in model.status;
         if (model && !isStillDownloading) {
           clearCancellationReconciliation(modelName);
           updateDownloadingModels(prev => {
@@ -150,7 +150,7 @@ export function ModelManager({
         const persistedDownloading = getPersistedDownloadingModels();
         const modelsWithDownloadState = modelList.map(model => {
           if (persistedDownloading.has(model.name) && model.status !== 'Available') {
-            if (typeof model.status === 'object' && 'Файл повреждён' in model.status) {
+            if (typeof model.status === 'object' && 'Corrupted' in model.status) {
               updateDownloadingModels(prev => {
                 const newSet = new Set(prev);
                 newSet.delete(model.name);
@@ -592,10 +592,10 @@ function ModelCard({
 
   const isAvailable = model.status === 'Available';
   const isMissing = model.status === 'Missing';
-  const isError = typeof model.status === 'object' && 'Ошибка' in model.status;
-  const isCorrupted = typeof model.status === 'object' && 'Файл повреждён' in model.status;
+  const isError = typeof model.status === 'object' && 'Error' in model.status;
+  const isCorrupted = typeof model.status === 'object' && 'Corrupted' in model.status;
   const downloadProgress =
-    typeof model.status === 'object' && 'Скачиваю' in model.status
+    typeof model.status === 'object' && 'Downloading' in model.status
       ? model.status.Downloading.progress
       : null;
 

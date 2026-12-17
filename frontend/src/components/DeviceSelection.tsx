@@ -302,7 +302,7 @@ export function DeviceSelection({ selectedDevices, onDeviceChange, disabled = fa
             <SelectContent>
               <SelectItem value={encodeDeviceOption(null)}>Микрофон по умолчанию</SelectItem>
               {selectedDevices.micDevice &&
-                !isDeviceAvailable(devices, 'Вход', selectedDevices.micDevice) && (
+                !isDeviceAvailable(devices, 'Input', selectedDevices.micDevice) && (
                   <SelectItem value={encodeDeviceOption(selectedDevices.micDevice)}>
                     {cachedDeviceLabel(selectedDevices.micDevice)} (недоступно, выберите другое устройство)
                   </SelectItem>
@@ -391,7 +391,7 @@ export function DeviceSelection({ selectedDevices, onDeviceChange, disabled = fa
             <SelectContent>
               <SelectItem value={encodeDeviceOption(null)}>Системный звук по умолчанию</SelectItem>
               {selectedDevices.systemDevice &&
-                !isDeviceAvailable(devices, 'Выход', selectedDevices.systemDevice) && (
+                !isDeviceAvailable(devices, 'Output', selectedDevices.systemDevice) && (
                   <SelectItem value={encodeDeviceOption(selectedDevices.systemDevice)}>
                     {cachedDeviceLabel(selectedDevices.systemDevice)} (недоступно, выберите другое устройство)
                   </SelectItem>

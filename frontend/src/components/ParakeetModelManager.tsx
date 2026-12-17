@@ -531,10 +531,10 @@ function ModelCard({
 
   const isAvailable = model.status === 'Available';
   const isMissing = model.status === 'Missing';
-  const isError = typeof model.status === 'object' && 'Ошибка' in model.status;
-  const isCorrupted = typeof model.status === 'object' && 'Файл повреждён' in model.status;
+  const isError = typeof model.status === 'object' && 'Error' in model.status;
+  const isCorrupted = typeof model.status === 'object' && 'Corrupted' in model.status;
   const downloadProgress =
-    typeof model.status === 'object' && 'Скачиваю' in model.status
+    typeof model.status === 'object' && 'Downloading' in model.status
       ? model.status.Downloading.progress
       : null;
   const displayedProgress = downloadProgress ?? 0;

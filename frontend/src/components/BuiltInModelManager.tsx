@@ -439,7 +439,7 @@ export function BuiltInModelManager({
                 )}
                 {(isError || isCorrupted) && (
                   <p className="mb-1 text-xs text-red-600">
-                    {isError && typeof model.status === 'object' && 'Ошибка' in model.status
+                    {isError && typeof model.status === 'object' && 'Error' in model.status
                       ? (model.status as any).Error
                       : isCorrupted
                       ? 'Файл повреждён. Скачайте его заново или удалите.'
