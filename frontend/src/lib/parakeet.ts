@@ -1,4 +1,6 @@
 // Types for Parakeet (NVIDIA NeMo) integration
+import { DEFAULT_PARAKEET_MODEL } from '../constants/modelDefaults';
+
 export interface ParakeetModelInfo {
   name: string;
   path: string;
@@ -49,14 +51,23 @@ export interface ModelDisplayInfo {
   tagline: string;
   recommended?: boolean;
   tier: 'fastest' | 'balanced' | 'precise';
+  /** Installed by hand: the app never downloads or deletes it */
+  manualInstall?: boolean;
 }
 
 export const MODEL_DISPLAY_CONFIG: Record<string, ModelDisplayInfo> = {
+  'gigaam-v4-e2e-rnnt-int8': {
+    friendlyName: 'GigaAM v4 (русский)',
+    icon: '🇷🇺',
+    tagline: 'Русская речь с пунктуацией, работает на этом компьютере',
+    recommended: true,
+    tier: 'fastest',
+    manualInstall: true
+  },
   'parakeet-tdt-0.6b-v3-int8': {
     friendlyName: 'Lightning',
     icon: '⚡',
     tagline: 'Real time • Best for speed, great accuracy',
-    recommended: true,
     tier: 'fastest'
   },
   'parakeet-tdt-0.6b-v2-int8': {
@@ -77,6 +88,13 @@ export const MODEL_DISPLAY_CONFIG: Record<string, ModelDisplayInfo> = {
 // Supported models: parakeet-tdt-0.6b in v2 and v3 variants
 // Source: https://huggingface.co/istupakov/parakeet-tdt-0.6b-v3-onnx
 export const PARAKEET_MODEL_CONFIGS: Record<string, Partial<ParakeetModelInfo>> = {
+  'gigaam-v4-e2e-rnnt-int8': {
+    description: 'Русская речь с пунктуацией',
+    size_mb: 249,
+    accuracy: 'High',
+    speed: 'Ultra Fast',
+    quantization: 'Int8'
+  },
   'parakeet-tdt-0.6b-v3-int8': {
     description: 'Real time on M4 Max, optimized for speed',
     size_mb: 670, // Actual download: 652MB encoder + 18.2MB decoder + 0.2MB extras
@@ -154,12 +172,12 @@ export function getModelPerformanceBadge(quantization: QuantizationType): { labe
 }
 
 export function getRecommendedModel(systemSpecs?: { ram: number; cores: number }): string {
-  // Default to Int8 quantized model (fastest)
-  if (!systemSpecs) return 'parakeet-tdt-0.6b-v3-int8';
+  // Default to GigaAM: Meetily RU is built for Russian speech
+  if (!systemSpecs) return DEFAULT_PARAKEET_MODEL;
 
   // For any system, prefer Int8 for speed
   // FP32 can be used if user explicitly wants higher precision
-  return 'parakeet-tdt-0.6b-v3-int8';
+  return DEFAULT_PARAKEET_MODEL;
 }
 
 // Tauri command wrappers for Parakeet backend

@@ -93,7 +93,8 @@ struct ModelSpec {
     quantization: QuantizationType,
     speed: &'static str,
     description: &'static str,
-    source_base_url: &'static str,
+    /// `None` marks a model the user installs by hand: it is never downloaded or deleted by the app.
+    source_base_url: Option<&'static str>,
     artifacts: &'static [ArtifactSpec],
 }
 
@@ -117,14 +118,31 @@ const PARAKEET_V2_ARTIFACTS: &[ArtifactSpec] = &[
     ArtifactSpec { filename: "vocab.txt", exact_bytes: 9_384 },
 ];
 
+/// GigaAM v4 e2e RNN-T exported to the Parakeet file layout (see export_meetily.py), without size padding.
+const GIGAAM_V4_ARTIFACTS: &[ArtifactSpec] = &[
+    ArtifactSpec { filename: "encoder-model.int8.onnx", exact_bytes: 242_377_691 },
+    ArtifactSpec { filename: "decoder_joint-model.int8.onnx", exact_bytes: 6_328_385 },
+    ArtifactSpec { filename: "nemo128.onnx", exact_bytes: 45_008 },
+    ArtifactSpec { filename: "vocab.txt", exact_bytes: 9_975 },
+];
+
 const PARAKEET_MODEL_SPECS: &[ModelSpec] = &[
+    ModelSpec {
+        name: crate::config::GIGAAM_MODEL,
+        size_mb: 249,
+        quantization: QuantizationType::Int8,
+        speed: "Ultra Fast",
+        description: "Русская речь с пунктуацией, работает на этом компьютере",
+        source_base_url: None,
+        artifacts: GIGAAM_V4_ARTIFACTS,
+    },
     ModelSpec {
         name: "parakeet-tdt-0.6b-v3-int8",
         size_mb: 670,
         quantization: QuantizationType::Int8,
         speed: "Ultra Fast (v3)",
         description: "Real time on M4 Max, latest version with int8 quantization",
-        source_base_url: "https://huggingface.co/buckets/zackriya/parakeet-tdt-0.6b-v3-onnx-bucket/resolve",
+        source_base_url: Some("https://huggingface.co/buckets/zackriya/parakeet-tdt-0.6b-v3-onnx-bucket/resolve"),
         artifacts: PARAKEET_V3_ARTIFACTS,
     },
     ModelSpec {
@@ -133,7 +151,7 @@ const PARAKEET_MODEL_SPECS: &[ModelSpec] = &[
         quantization: QuantizationType::Int8,
         speed: "Fast (v2)",
         description: "Previous version with int8 quantization, good balance of speed and accuracy",
-        source_base_url: "https://huggingface.co/buckets/zackriya/parakeet-tdt-0.6b-v2-onnx-bucket/resolve",
+        source_base_url: Some("https://huggingface.co/buckets/zackriya/parakeet-tdt-0.6b-v2-onnx-bucket/resolve"),
         artifacts: PARAKEET_V2_ARTIFACTS,
     },
 ];
@@ -142,6 +160,21 @@ fn find_model_spec(model_name: &str) -> Option<&'static ModelSpec> {
     PARAKEET_MODEL_SPECS
         .iter()
         .find(|spec| spec.name == model_name)
+}
+
+fn is_manual_install(model_name: &str) -> bool {
+    find_model_spec(model_name).is_some_and(|spec| spec.source_base_url.is_none())
+}
+
+/// Create folders for models the user installs by hand, so there is a place to put the files.
+pub(crate) fn create_manual_model_dirs(models_dir: &Path) -> std::io::Result<()> {
+    for spec in PARAKEET_MODEL_SPECS
+        .iter()
+        .filter(|spec| spec.source_base_url.is_none())
+    {
+        std::fs::create_dir_all(models_dir.join(spec.name))?;
+    }
+    Ok(())
 }
 
 struct ActiveDownload {
@@ -562,6 +595,11 @@ impl ParakeetEngine {
 
     /// Delete a corrupted model
     pub async fn delete_model(&self, model_name: &str) -> Result<String> {
+        if is_manual_install(model_name) {
+            return Err(anyhow!(
+                "Эту модель нельзя скачать заново, поэтому программа её не удаляет. Файлы можно убрать вручную через папку моделей."
+            ));
+        }
         log::info!("Attempting to delete Parakeet model: {}", model_name);
 
         // Get model info to find the directory path
@@ -635,14 +673,43 @@ impl ParakeetEngine {
         let spec = find_model_spec(model_name)
             .ok_or_else(|| anyhow!("Unsupported Parakeet model: {}", model_name))?;
 
+        let Some(source_base_url) = spec.source_base_url else {
+            Self::check_manual_install(&model_info.path, spec.artifacts)?;
+            if let Some(callback) = progress_callback {
+                let total = spec.exact_bytes();
+                callback(DownloadProgress::new(total, total, 0.0));
+            }
+            return Ok(());
+        };
+
         self.download_model_detailed_from_source(
             model_name,
             &model_info.path,
-            spec.source_base_url,
+            source_base_url,
             spec.artifacts,
             progress_callback,
         )
         .await
+    }
+
+    /// Check a model the user installs by hand and name the files that are absent or have a wrong size.
+    fn check_manual_install(model_dir: &Path, artifacts: &[ArtifactSpec]) -> Result<()> {
+        let wrong_files: Vec<&str> = artifacts
+            .iter()
+            .filter(|artifact| {
+                std::fs::metadata(model_dir.join(artifact.filename))
+                    .map_or(true, |metadata| metadata.len() != artifact.exact_bytes)
+            })
+            .map(|artifact| artifact.filename)
+            .collect();
+        if wrong_files.is_empty() {
+            return Ok(());
+        }
+        Err(anyhow!(
+            "Положите файлы модели в папку {}. Нет файла или не тот размер: {}",
+            model_dir.display(),
+            wrong_files.join(", ")
+        ))
     }
 
     async fn reserve_active_download(&self, model_name: &str) -> Result<Arc<ActiveDownload>> {
@@ -1243,7 +1310,7 @@ mod tests {
         quantization: QuantizationType::Int8,
         speed: "test",
         description: "test model",
-        source_base_url: "",
+        source_base_url: None,
         artifacts: SMALL_ARTIFACTS,
     }];
 
@@ -1404,6 +1471,36 @@ mod tests {
             .await
             .expect("seed one-byte-oversized artifact");
         assert!(ParakeetEngine::validate_model_directory(temp_dir.path(), SMALL_ARTIFACTS).is_err());
+    }
+
+    #[tokio::test]
+    async fn manual_model_is_checked_but_never_downloaded_or_deleted() {
+        let temp_dir = tempdir().expect("create temporary models directory");
+        let engine = ParakeetEngine::new_with_models_dir(Some(temp_dir.path().to_path_buf()))
+            .expect("create Parakeet engine");
+        let name = crate::config::GIGAAM_MODEL;
+
+        engine.discover_models().await.expect("discover without files");
+        let error = engine
+            .download_model(name, None)
+            .await
+            .expect_err("missing files must be reported");
+        assert!(error.to_string().contains("encoder-model.int8.onnx"));
+
+        create_manual_model_dirs(&engine.models_dir).expect("create model folder");
+        let model_dir = engine.models_dir.join(name);
+        for artifact in GIGAAM_V4_ARTIFACTS {
+            std::fs::File::create(model_dir.join(artifact.filename))
+                .and_then(|file| file.set_len(artifact.exact_bytes))
+                .expect("seed sparse artifact");
+        }
+
+        let models = engine.discover_models().await.expect("discover with files");
+        let model = models.iter().find(|model| model.name == name).expect("listed");
+        assert!(matches!(model.status, ModelStatus::Available));
+        engine.download_model(name, None).await.expect("installed model is ready");
+        assert!(engine.delete_model(name).await.is_err());
+        assert!(model_dir.join("vocab.txt").exists());
     }
 
     #[tokio::test]

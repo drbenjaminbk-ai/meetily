@@ -79,3 +79,8 @@ jobs:
           path: target/aarch64-apple-darwin/release/bundle/dmg/*.dmg
           if-no-files-found: error
           retention-days: 14
+
+      # After the upload, so a failing test is reported without losing the DMG
+      - name: Parakeet engine tests (GigaAM included)
+        working-directory: frontend/src-tauri
+        run: cargo test --release --target "$TARGET" --lib parakeet_engine

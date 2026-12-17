@@ -1,4 +1,6 @@
-use crate::parakeet_engine::parakeet_engine::{is_download_cancelled, CancelDownloadOutcome};
+use crate::parakeet_engine::parakeet_engine::{
+    create_manual_model_dirs, is_download_cancelled, CancelDownloadOutcome,
+};
 use crate::parakeet_engine::{DownloadProgress, ModelInfo, ParakeetEngine};
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
@@ -471,7 +473,7 @@ pub async fn parakeet_download_model<R: Runtime>(
                 ) {
                     log::error!("Failed to emit parakeet download error event: {}", emit_error);
                 }
-                Err(format!("Failed to download Parakeet model: {}", error))
+                Err(error.to_string())
             }
         }
     } else {
@@ -545,6 +547,9 @@ pub async fn open_parakeet_models_folder() -> Result<(), String> {
         std::fs::create_dir_all(&models_dir)
             .map_err(|e| format!("Failed to create directory: {}", e))?;
     }
+
+    create_manual_model_dirs(&models_dir)
+        .map_err(|e| format!("Failed to create model folder: {}", e))?;
 
     let folder_path = models_dir.to_string_lossy().to_string();
 

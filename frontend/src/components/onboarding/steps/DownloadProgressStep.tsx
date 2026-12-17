@@ -9,8 +9,9 @@ import { toast } from 'sonner';
 import { motion, AnimatePresence } from 'framer-motion';
 import { getSummaryModelSizeLabel, getSummaryModelSizeMb } from '@/lib/onboarding-summary-model';
 import type { ParakeetDownloadProgressEvent } from '@/lib/parakeet';
+import { DEFAULT_PARAKEET_MODEL } from '@/constants/modelDefaults';
 
-const PARAKEET_MODEL = 'parakeet-tdt-0.6b-v3-int8';
+const PARAKEET_MODEL = DEFAULT_PARAKEET_MODEL;
 
 type DownloadStatus = 'waiting' | 'downloading' | 'completed' | 'cancelled' | 'error';
 
@@ -42,7 +43,7 @@ export function DownloadProgressStep() {
     status: parakeetDownloaded ? 'completed' : 'waiting',
     progress: parakeetDownloaded ? 100 : 0,
     downloadedMb: 0,
-    totalMb: 670,
+    totalMb: 237.2,
     speedMbps: 0,
   });
 
@@ -59,6 +60,26 @@ export function DownloadProgressStep() {
   const summaryDownloadStartedRef = useRef(false);
   const retryingRef = useRef(false);
   const retryingSummaryRef = useRef(false);
+
+  // GigaAM is installed by hand, so this only checks its files. The command result is used
+  // because it can return before the event listeners below are attached.
+  const checkTranscriptionModel = async () => {
+    setParakeetState((prev) => ({ ...prev, status: 'waiting', error: undefined }));
+    try {
+      await invoke('parakeet_init');
+      await invoke('parakeet_download_model', { modelName: PARAKEET_MODEL });
+      setParakeetState((prev) => ({
+        ...prev,
+        status: 'completed',
+        progress: 100,
+        downloadedMb: prev.totalMb,
+      }));
+      setParakeetDownloaded(true);
+    } catch (error) {
+      setParakeetState((prev) => ({ ...prev, status: 'error', error: String(error) }));
+      setParakeetDownloaded(false);
+    }
+  };
 
   // Retry download handler
   const handleRetryDownload = async () => {
@@ -82,19 +103,7 @@ export function DownloadProgressStep() {
     }));
 
     try {
-      await invoke('parakeet_retry_download', { modelName: PARAKEET_MODEL });
-      // Progress events will update state
-    } catch (error) {
-      console.error('[DownloadProgressStep] Retry failed:', error);
-      setParakeetState((prev) => ({
-        ...prev,
-        status: 'error',
-        error: error instanceof Error ? error.message : 'Retry failed',
-      }));
-
-      toast.error('Download retry failed', {
-        description: 'Please check your connection and try again.',
-      });
+      await checkTranscriptionModel();
     } finally {
       // Allow retry again after 2 seconds
       setTimeout(() => {
@@ -165,24 +174,12 @@ export function DownloadProgressStep() {
     checkPlatform();
   }, []);
 
-  // Start the required transcription model immediately; summary readiness must not block it.
+  // Check the required transcription model immediately; summary readiness must not block it.
   useEffect(() => {
     if (parakeetDownloadStartedRef.current) return;
     parakeetDownloadStartedRef.current = true;
 
-    if (!parakeetDownloaded) {
-      setParakeetState((prev) => ({ ...prev, status: 'downloading' }));
-    }
-
-    startBackgroundDownloads({
-      includeParakeet: true,
-      includeSummary: false,
-    }).catch((error) => {
-      console.error('Failed to start Parakeet download:', error);
-      if (!parakeetDownloaded) {
-        setParakeetState((prev) => ({ ...prev, status: 'error', error: String(error) }));
-      }
-    });
+    checkTranscriptionModel();
   }, []);
 
   // Start the selected summary model only after the backend recommendation is known.
@@ -356,7 +353,7 @@ export function DownloadProgressStep() {
         (parakeetState.status === 'error' || parakeetState.status === 'cancelled')
       ) {
         toast.error('Transcription engine required', {
-          description: 'Please retry the download before continuing.',
+          description: 'Положите файлы модели в папку и нажмите «Проверить снова».',
         });
         return;
       }
@@ -468,9 +465,25 @@ export function DownloadProgressStep() {
       {(state.status === 'error' || state.status === 'cancelled') && (
         <div className="mt-2 p-3 bg-red-50 border border-red-200 rounded-md">
           <p className="text-sm text-red-600 font-medium">
-            {state.status === 'cancelled' ? 'Download cancelled' : 'Download Error'}
+            {state.status === 'cancelled'
+              ? 'Download cancelled'
+              : title === 'Transcription Engine'
+              ? 'Файлы модели не найдены'
+              : 'Download Error'}
           </p>
-          {state.error && <p className="text-xs text-red-500 mt-1">{state.error}</p>}
+          {state.error && <p className="text-xs text-red-500 mt-1 break-all select-text">{state.error}</p>}
+          {title === 'Transcription Engine' && (
+            <button
+              onClick={() =>
+                invoke('open_parakeet_models_folder').catch((error) =>
+                  toast.error('Не удалось открыть папку моделей', { description: String(error) })
+                )
+              }
+              className="mt-3 w-full h-9 px-4 border border-gray-300 bg-white hover:bg-gray-50 text-gray-900 text-sm font-medium rounded-md transition-colors"
+            >
+              Открыть папку моделей
+            </button>
+          )}
           {(title === 'Transcription Engine' || title === 'Summary Engine') && (
             <button
               onClick={title === 'Transcription Engine' ? handleRetryDownload : handleRetrySummaryDownload}
@@ -480,7 +493,7 @@ export function DownloadProgressStep() {
                 <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2}
                       d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" />
               </svg>
-              Try Again
+              {title === 'Transcription Engine' ? 'Проверить снова' : 'Try Again'}
             </button>
           )}
         </div>
@@ -491,7 +504,7 @@ export function DownloadProgressStep() {
   return (
     <OnboardingContainer
       title="Getting things ready"
-      description="You can start using Meetily after downloading the Transcription Engine."
+      description="Запись заработает, когда файлы модели GigaAM будут в папке программы."
       step={3}
       totalSteps={isMac ? 4 : 3}
     >
@@ -502,7 +515,7 @@ export function DownloadProgressStep() {
             'Transcription Engine',
             <Mic className="w-5 h-5 text-gray-600" />,
             parakeetState,
-            '~670 MB'
+            'GigaAM v4 (русский), 249 МБ'
           )}
 
           {renderDownloadCard(
@@ -544,7 +557,7 @@ export function DownloadProgressStep() {
             disabled={!parakeetDownloaded || isCompleting}
             className="w-full h-11 bg-gray-900 hover:bg-gray-800 text-white disabled:opacity-50 disabled:cursor-not-allowed"
           >
-            {(isCompleting || !parakeetDownloaded) ? (
+            {(isCompleting || parakeetState.status === 'waiting') ? (
               <Loader2 className="w-4 h-4 mr-2 animate-spin" />
             ) : (
               'Continue'

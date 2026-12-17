@@ -12,6 +12,7 @@ import {
   getModelDisplayInfo,
   getModelDisplayName
 } from '../lib/parakeet';
+import { DEFAULT_PARAKEET_MODEL } from '@/constants/modelDefaults';
 
 interface ParakeetModelManagerProps {
   selectedModel?: string;
@@ -347,6 +348,32 @@ export function ParakeetModelManager({
     });
   };
 
+  // Models installed by hand are not downloaded: look at the files on disk again
+  const recheckModel = async (modelName: string) => {
+    try {
+      const modelList = await ParakeetAPI.getAvailableModels();
+      setModels(modelList);
+      if (modelList.find(m => m.name === modelName)?.status === 'Available') {
+        await selectModel(modelName);
+      } else {
+        toast.error('Файлы модели не найдены', {
+          description: 'Нужны все 4 файла из готовой папки модели.',
+          duration: 5000
+        });
+      }
+    } catch (err) {
+      toast.error('Не удалось проверить модель', { description: String(err), duration: 5000 });
+    }
+  };
+
+  const openModelsFolder = async () => {
+    try {
+      await ParakeetAPI.openModelsFolder();
+    } catch (err) {
+      toast.error('Не удалось открыть папку моделей', { description: String(err), duration: 5000 });
+    }
+  };
+
   const deleteModel = async (modelName: string) => {
     const displayInfo = getModelDisplayInfo(modelName);
     const displayName = displayInfo?.friendlyName || modelName;
@@ -397,10 +424,10 @@ export function ParakeetModelManager({
   }
 
   const recommendedModel = models.find(m =>
-    m.name === 'parakeet-tdt-0.6b-v3-int8'
+    m.name === DEFAULT_PARAKEET_MODEL
   );
   const otherModels = models.filter(m =>
-    m.name !== 'parakeet-tdt-0.6b-v3-int8'
+    m.name !== DEFAULT_PARAKEET_MODEL
   );
 
   return (
@@ -417,6 +444,8 @@ export function ParakeetModelManager({
             }
           }}
           onDownload={() => downloadModel(recommendedModel.name)}
+          onRecheck={() => recheckModel(recommendedModel.name)}
+          onOpenFolder={openModelsFolder}
           onCancel={() => cancelDownload(recommendedModel.name)}
           onDelete={() => deleteModel(recommendedModel.name)}
           isDownloading={downloadingModels.has(recommendedModel.name)}
@@ -439,6 +468,8 @@ export function ParakeetModelManager({
                 }
               }}
               onDownload={() => downloadModel(model.name)}
+              onRecheck={() => recheckModel(model.name)}
+              onOpenFolder={openModelsFolder}
               onCancel={() => cancelDownload(model.name)}
               onDelete={() => deleteModel(model.name)}
               isDownloading={downloadingModels.has(model.name)}
@@ -469,6 +500,8 @@ interface ModelCardProps {
   isRecommended: boolean;
   onSelect: () => void;
   onDownload: () => void;
+  onRecheck: () => void;
+  onOpenFolder: () => void;
   onCancel: () => void;
   onDelete: () => void;
   isDownloading: boolean;
@@ -481,6 +514,8 @@ function ModelCard({
   isRecommended,
   onSelect,
   onDownload,
+  onRecheck,
+  onOpenFolder,
   onCancel,
   onDelete,
   isDownloading,
@@ -491,6 +526,8 @@ function ModelCard({
   const displayName = displayInfo?.friendlyName || model.name;
   const icon = displayInfo?.icon || '📦';
   const tagline = displayInfo?.tagline || model.description || '';
+
+  const isManual = displayInfo?.manualInstall === true;
 
   const isAvailable = model.status === 'Available';
   const isMissing = model.status === 'Missing';
@@ -561,7 +598,7 @@ function ModelCard({
                   <span className="text-xs font-medium">Ready</span>
                 </div>
                 <AnimatePresence>
-                  {isHovered && (
+                  {isHovered && !isManual && (
                     <motion.button
                       initial={{ opacity: 0, scale: 0.8 }}
                       animate={{ opacity: 1, scale: 1 }}
@@ -583,7 +620,7 @@ function ModelCard({
               </>
             )}
 
-            {isMissing && !isCancelling && (
+            {isMissing && !isManual && !isCancelling && (
               <button
                 onClick={(e) => {
                   e.stopPropagation();
@@ -595,7 +632,7 @@ function ModelCard({
               </button>
             )}
 
-            {downloadProgress === null && isError && !isCancelling && (
+            {downloadProgress === null && isError && !isManual && !isCancelling && (
               <button
                 onClick={(e) => {
                   e.stopPropagation();
@@ -607,7 +644,7 @@ function ModelCard({
               </button>
             )}
 
-            {isCorrupted && !isCancelling && (
+            {isCorrupted && !isManual && !isCancelling && (
               <div className="flex gap-2">
                 <button
                   onClick={(e) => {
@@ -631,6 +668,35 @@ function ModelCard({
             )}
           </div>
         </div>
+
+        {isManual && !isAvailable && (
+          <div className="mt-3 pt-3 border-t border-gray-200 space-y-2">
+            <p className="text-sm text-gray-700">
+              Модель не скачивается из интернета. Положите 4 файла модели в эту папку:
+            </p>
+            <p className="text-xs text-gray-600 break-all select-text">{model.path}</p>
+            <div className="flex gap-2">
+              <button
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onOpenFolder();
+                }}
+                className="bg-blue-600 text-white px-3 py-1.5 rounded-md text-sm font-medium hover:bg-blue-700 transition-colors"
+              >
+                Открыть папку
+              </button>
+              <button
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onRecheck();
+                }}
+                className="border border-gray-300 text-gray-700 px-3 py-1.5 rounded-md text-sm font-medium hover:bg-gray-100 transition-colors"
+              >
+                Проверить снова
+              </button>
+            </div>
+          </div>
+        )}
 
         {/* Full-width Download Progress Bar - PROMINENT */}
         {(downloadProgress !== null || isCancelling) && (
