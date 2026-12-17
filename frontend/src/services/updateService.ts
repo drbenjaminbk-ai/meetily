@@ -5,9 +5,11 @@
  * Provides update checking, downloading, and installation functionality.
  */
 
-import { check, Update } from '@tauri-apps/plugin-updater';
+import type { Update } from '@tauri-apps/plugin-updater';
 import { relaunch } from '@tauri-apps/plugin-process';
 import { getVersion } from '@tauri-apps/api/app';
+
+const UPDATES_ENABLED: boolean = false;
 
 export interface UpdateInfo {
   available: boolean;
@@ -39,6 +41,12 @@ export class UpdateService {
    * @returns Promise with update information
    */
   async checkForUpdates(force = false): Promise<UpdateInfo> {
+    // This fork has no update feed: an upstream update would replace it
+    // with the official build. New versions are installed manually.
+    if (!UPDATES_ENABLED) {
+      return { available: false, currentVersion: await getVersion() };
+    }
+
     // Prevent concurrent update checks
     if (this.updateCheckInProgress) {
       throw new Error('Update check already in progress');
@@ -61,6 +69,7 @@ export class UpdateService {
 
     try {
       const currentVersion = await getVersion();
+      const { check } = await import('@tauri-apps/plugin-updater');
       const update = await check();
 
       if (update?.available) {

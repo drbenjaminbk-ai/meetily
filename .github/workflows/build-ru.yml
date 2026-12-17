@@ -1,0 +1,81 @@
+name: "Build Meetily RU (macOS)"
+
+# Unsigned (ad-hoc) Apple Silicon build of this fork. Uses no secrets.
+on:
+  workflow_dispatch:
+  push:
+    branches: ["ru/**"]
+    paths-ignore: ["**/*.md"]
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: never
+  TARGET: aarch64-apple-darwin
+
+jobs:
+  build:
+    runs-on: macos-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 9.15.9
+          run_install: false
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: pnpm
+          cache-dependency-path: frontend/pnpm-lock.yaml
+
+      # Same pin as build-macos.yml: newer cargo breaks tauri-build 2.6.1 and ort-sys rc.10
+      - uses: dtolnay/rust-toolchain@1.99.1
+        with:
+          targets: aarch64-apple-darwin
+
+      - uses: swatinem/rust-cache@v2
+        with:
+          workspaces: ". -> target"
+          cache-on-failure: true
+
+      - name: Install frontend dependencies
+        working-directory: frontend
+        run: pnpm install --frozen-lockfile
+
+      - name: Type check (report only)
+        working-directory: frontend
+        continue-on-error: true
+        run: pnpm exec tsc --noEmit
+
+      - name: Build llama-helper sidecar
+        run: |
+          CMAKE_DISABLE_FIND_PACKAGE_OpenSSL=TRUE cargo build --release -p llama-helper --features metal
+          mkdir -p frontend/src-tauri/binaries
+          cp target/release/llama-helper "frontend/src-tauri/binaries/llama-helper-$TARGET"
+
+      - name: Build app
+        working-directory: frontend
+        run: pnpm exec tauri build --target "$TARGET" --bundles app,dmg
+
+      - name: Verify bundle
+        run: |
+          APP=$(find "target/$TARGET/release/bundle/macos" -maxdepth 1 -name "*.app" | head -1)
+          test -n "$APP"
+          codesign --verify --deep --strict "$APP"
+          defaults read "$PWD/$APP/Contents/Info.plist" CFBundleIdentifier
+          ls -la "$APP/Contents/MacOS" target/$TARGET/release/bundle/dmg
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: meetily-ru-${{ github.run_number }}
+          path: target/aarch64-apple-darwin/release/bundle/dmg/*.dmg
+          if-no-files-found: error
+          retention-days: 14
