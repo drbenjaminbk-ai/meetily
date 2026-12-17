@@ -331,6 +331,12 @@ fn find_ffmpeg_in_extracted_dir(
 
 /// Verify FFmpeg binary is functional (runs -version successfully)
 fn verify_ffmpeg_binary(path: &std::path::PathBuf) -> bool {
+    // A cross-compiling host cannot run the target's binary, so only check that it is there
+    if std::env::var("HOST").ok() != std::env::var("TARGET").ok() {
+        println!("cargo:warning=ℹ️  Cross-compiling: FFmpeg was not run, only its size was checked");
+        return std::fs::metadata(path).is_ok_and(|metadata| metadata.len() > 1_000_000);
+    }
+
     match std::process::Command::new(path)
         .arg("-version")
         .output()

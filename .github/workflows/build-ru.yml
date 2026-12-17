@@ -20,7 +20,12 @@ env:
 
 jobs:
   build:
-    runs-on: macos-15
+    # Apple Silicon runners are often out of capacity. The Intel runner cross-compiles the same app.
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [macos-15, macos-15-intel]
+    runs-on: ${{ matrix.runner }}
     timeout-minutes: 120
     steps:
       - uses: actions/checkout@v4
@@ -57,9 +62,9 @@ jobs:
 
       - name: Build llama-helper sidecar
         run: |
-          CMAKE_DISABLE_FIND_PACKAGE_OpenSSL=TRUE cargo build --release -p llama-helper --features metal
+          CMAKE_DISABLE_FIND_PACKAGE_OpenSSL=TRUE cargo build --release --target "$TARGET" -p llama-helper --features metal
           mkdir -p frontend/src-tauri/binaries
-          cp target/release/llama-helper "frontend/src-tauri/binaries/llama-helper-$TARGET"
+          cp "target/$TARGET/release/llama-helper" "frontend/src-tauri/binaries/llama-helper-$TARGET"
 
       - name: Build app
         working-directory: frontend
@@ -69,18 +74,21 @@ jobs:
         run: |
           APP=$(find "target/$TARGET/release/bundle/macos" -maxdepth 1 -name "*.app" | head -1)
           test -n "$APP"
+          file "$APP"/Contents/MacOS/*
+          for BIN in "$APP"/Contents/MacOS/*; do lipo "$BIN" -verify_arch arm64; done
           codesign --verify --deep --strict "$APP"
           defaults read "$PWD/$APP/Contents/Info.plist" CFBundleIdentifier
           ls -la "$APP/Contents/MacOS" target/$TARGET/release/bundle/dmg
 
       - uses: actions/upload-artifact@v4
         with:
-          name: meetily-ru-${{ github.run_number }}
+          name: ${{ matrix.runner }}-meetily-ru-${{ github.run_number }}
           path: target/aarch64-apple-darwin/release/bundle/dmg/*.dmg
           if-no-files-found: error
           retention-days: 14
 
       # After the upload, so a failing test is reported without losing the DMG
       - name: Parakeet engine tests (GigaAM included)
+        if: runner.arch == 'ARM64'
         working-directory: frontend/src-tauri
         run: cargo test --release --target "$TARGET" --lib parakeet_engine
