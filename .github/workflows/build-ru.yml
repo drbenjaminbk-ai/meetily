@@ -25,10 +25,12 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
-      - name: Echo filter tests
+      - name: Speaker logic tests
         run: |
-          rustc --edition 2021 --test frontend/src-tauri/src/audio/echo_filter.rs -o "$RUNNER_TEMP/echo_filter"
-          "$RUNNER_TEMP/echo_filter"
+          for module in echo_filter speaker_clustering; do
+            rustc --edition 2021 --test "frontend/src-tauri/src/audio/$module.rs" -o "$RUNNER_TEMP/$module"
+            "$RUNNER_TEMP/$module"
+          done
       - uses: pnpm/action-setup@v4
         with:
           version: 9.15.9

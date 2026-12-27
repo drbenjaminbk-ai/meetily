@@ -35,7 +35,7 @@ pub struct Transcript {
     pub audio_start_time: Option<f64>,
     pub audio_end_time: Option<f64>,
     pub duration: Option<f64>,
-    /// 'mic' or 'system'; NULL for imported and older recordings
+    /// 'mic', 'system', or a separated voice such as 'system-2'; NULL for imported and older recordings
     pub speaker: Option<String>,
 }
 

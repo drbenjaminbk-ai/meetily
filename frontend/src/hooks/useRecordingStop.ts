@@ -7,6 +7,7 @@ import { useSidebar } from '@/components/Sidebar/SidebarProvider';
 import { useRecordingState, RecordingStatus } from '@/contexts/RecordingStateContext';
 import { storageService } from '@/services/storageService';
 import { transcriptService } from '@/services/transcriptService';
+import { startDiarizationForNewMeeting } from '@/lib/diarization';
 import Analytics from '@/lib/analytics';
 import {
   applyPinnedSummaryLanguageToMeeting,
@@ -295,6 +296,9 @@ export function useRecordingStop(
 
           // Mark meeting as saved in IndexedDB (for recovery system)
           await markMeetingAsSaved();
+
+          // Runs in the background, the meeting page shows the progress
+          void startDiarizationForNewMeeting(meetingId);
 
           // Clean up session storage
           sessionStorage.removeItem('last_recording_folder_path');

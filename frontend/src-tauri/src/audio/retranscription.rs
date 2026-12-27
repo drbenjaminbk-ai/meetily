@@ -7,6 +7,7 @@ use super::constants::AUDIO_EXTENSIONS;
 use super::echo_filter::{find_echo, RolePhrase, SPEAKER_MIC, SPEAKER_SYSTEM};
 use super::incremental_saver::track_file_name;
 use super::recording_saver::{TRACK_MICROPHONE, TRACK_SYSTEM};
+use super::speaker_clustering::{speaker_at, LabeledPhrase};
 use crate::config::{DEFAULT_WHISPER_MODEL, DEFAULT_PARAKEET_MODEL};
 use crate::parakeet_engine::ParakeetEngine;
 use crate::state::AppState;
@@ -142,7 +143,7 @@ pub async fn start_retranscription<R: Runtime>(
 
 /// Find audio file in meeting folder
 /// Tries common names first, then scans for any file with an audio extension
-fn find_audio_file(folder: &Path) -> Result<PathBuf> {
+pub(super) fn find_audio_file(folder: &Path) -> Result<PathBuf> {
     let candidates = [
         "audio.mp4", "audio.m4a", "audio.wav", "audio.mp3",
         "audio.flac", "audio.ogg", "recording.mp4",
@@ -477,6 +478,28 @@ async fn run_retranscription<R: Runtime>(
         .await
         .map_err(|e| anyhow!("Failed to start transaction: {}", e))?;
 
+    // Keep the separated speakers, so the names given by the user are not lost
+    let old_speakers: Vec<LabeledPhrase> = sqlx::query_as::<_, (f64, f64, String)>(
+        "SELECT audio_start_time, audio_end_time, speaker FROM transcripts
+         WHERE meeting_id = ? AND speaker IS NOT NULL
+           AND audio_start_time IS NOT NULL AND audio_end_time IS NOT NULL",
+    )
+    .bind(&meeting_id)
+    .fetch_all(&mut *tx)
+    .await
+    .map_err(|e| anyhow!("Failed to read existing speakers: {}", e))?
+    .into_iter()
+    .map(|(start, end, speaker)| LabeledPhrase { start, end, speaker })
+    .collect();
+    for segment in &mut segments {
+        let track = segment.speaker.as_deref().unwrap_or("mix");
+        if let (Some(start), Some(end)) = (segment.audio_start_time, segment.audio_end_time) {
+            if let Some(speaker) = speaker_at(&old_speakers, track, start, end) {
+                segment.speaker = Some(speaker);
+            }
+        }
+    }
+
     sqlx::query("DELETE FROM transcripts WHERE meeting_id = ?")
         .bind(&meeting_id)
         .execute(&mut *tx)
@@ -666,7 +689,7 @@ async fn get_configured_whisper_model<R: Runtime>(app: &AppHandle<R>) -> Result<
 }
 
 /// Get or initialize the Parakeet engine, auto-loading the model if needed
-async fn get_or_init_parakeet<R: Runtime>(
+pub(super) async fn get_or_init_parakeet<R: Runtime>(
     app: &AppHandle<R>,
     requested_model: Option<&str>,
 ) -> Result<Arc<ParakeetEngine>> {
@@ -834,6 +857,9 @@ pub async fn start_retranscription_command<R: Runtime>(
     // Check if retranscription is already in progress (guard will be acquired in start_retranscription)
     if RETRANSCRIPTION_IN_PROGRESS.load(Ordering::SeqCst) {
         return Err("Retranscription already in progress".to_string());
+    }
+    if super::diarization::is_diarization_in_progress() {
+        return Err("Дождитесь конца разделения голосов".to_string());
     }
 
     // Clone values for the spawned task

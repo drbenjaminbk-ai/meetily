@@ -1,4 +1,5 @@
 import { hasSpeakerRoles, speakerPrefix } from '@/lib/speaker';
+import { loadSpeakerNames } from '@/lib/diarization';
 import { useCallback, RefObject } from 'react';
 import { MeetingSummary, Transcript } from '@/types';
 import { BlockNoteSummaryViewRef } from '@/components/AISummary/BlockNoteSummaryView';
@@ -88,8 +89,9 @@ export function useCopyOperations({
     const header = `# Расшифровка встречи: ${meetingTitle ?? meeting.title}\n\n`;
     const date = `## Дата: ${new Date(meeting.created_at).toLocaleDateString('ru-RU')}\n\n`;
     const showRoles = hasSpeakerRoles(allTranscripts);
+    const names = showRoles ? await loadSpeakerNames(meeting.id) : {};
     const fullTranscript = allTranscripts
-      .map(t => `${formatTime(t.audio_start_time, t.timestamp)} ${speakerPrefix(t, showRoles)}${t.text}  `)
+      .map(t => `${formatTime(t.audio_start_time, t.timestamp)} ${speakerPrefix(t, showRoles, names)}${t.text}  `)
       .join('\n');
 
     await navigator.clipboard.writeText(header + date + fullTranscript);

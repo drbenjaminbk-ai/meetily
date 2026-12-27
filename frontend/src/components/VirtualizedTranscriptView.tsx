@@ -9,7 +9,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "./ui/tooltip";
 import { RecordingStatusBar } from "./RecordingStatusBar";
 import { motion, AnimatePresence } from "framer-motion";
 import { TranscriptSegmentData } from "@/types";
-import { hasSpeakerRoles, speakerLabel } from "@/lib/speaker";
+import { hasSpeakerRoles, SpeakerNames, speakerColor, speakerLabel } from "@/lib/speaker";
 
 export interface VirtualizedTranscriptViewProps {
     /** Transcript segments to display */
@@ -35,6 +35,11 @@ export interface VirtualizedTranscriptViewProps {
     totalCount?: number;
     loadedCount?: number;
     onLoadMore?: () => void;
+
+    /** Names given to the speakers */
+    speakerNames?: SpeakerNames;
+    /** Makes the speaker labels clickable */
+    onSpeakerClick?: (speaker: string) => void;
 }
 
 // Threshold for enabling virtualization (below this, use simple rendering)
@@ -71,6 +76,8 @@ const TranscriptSegment = memo(function TranscriptSegment({
     text,
     confidence,
     speaker,
+    speakerName,
+    onSpeakerClick,
     isStreaming,
     showConfidence,
 }: {
@@ -79,6 +86,9 @@ const TranscriptSegment = memo(function TranscriptSegment({
     text: string;
     confidence?: number;
     speaker?: string | null;
+    /** Label of the speaker, or null when roles are not shown */
+    speakerName: string | null;
+    onSpeakerClick?: (speaker: string) => void;
     isStreaming: boolean;
     showConfidence: boolean;
 }) {
@@ -100,9 +110,18 @@ const TranscriptSegment = memo(function TranscriptSegment({
                     </TooltipContent>
                 </Tooltip>
                 <div className="flex-1">
-                    {speaker && (
-                        <p className={`text-xs font-medium mb-0.5 ${speaker === 'Я' ? 'text-blue-600' : 'text-emerald-700'}`}>
-                            {speaker}
+                    {speaker && speakerName && (
+                        <p className={`text-xs font-medium mb-0.5 ${speakerColor(speaker)}`}>
+                            {onSpeakerClick ? (
+                                <button
+                                    type="button"
+                                    className="hover:underline"
+                                    title="Назвать или объединить"
+                                    onClick={() => onSpeakerClick(speaker)}
+                                >
+                                    {speakerName}
+                                </button>
+                            ) : speakerName}
                         </p>
                     )}
                     {isStreaming ? (
@@ -132,6 +151,8 @@ export const VirtualizedTranscriptView: React.FC<VirtualizedTranscriptViewProps>
     totalCount = 0,
     loadedCount = 0,
     onLoadMore,
+    speakerNames,
+    onSpeakerClick,
 }) => {
     // Create scroll ref first - shared between virtualizer and auto-scroll hook
     const scrollRef = useRef<HTMLDivElement>(null);
@@ -304,7 +325,9 @@ export const VirtualizedTranscriptView: React.FC<VirtualizedTranscriptViewProps>
                                         timestamp={segment.timestamp}
                                         text={getDisplayText(segment)}
                                         confidence={segment.confidence}
-                                        speaker={showRoles ? speakerLabel(segment.speaker) : null}
+                                        speaker={segment.speaker}
+                                        speakerName={showRoles ? speakerLabel(segment.speaker, speakerNames) : null}
+                                        onSpeakerClick={onSpeakerClick}
                                         isStreaming={isStreaming}
                                         showConfidence={showConfidence}
                                     />
@@ -361,7 +384,9 @@ export const VirtualizedTranscriptView: React.FC<VirtualizedTranscriptViewProps>
                                         timestamp={segment.timestamp}
                                         text={getDisplayText(segment)}
                                         confidence={segment.confidence}
-                                        speaker={showRoles ? speakerLabel(segment.speaker) : null}
+                                        speaker={segment.speaker}
+                                        speakerName={showRoles ? speakerLabel(segment.speaker, speakerNames) : null}
+                                        onSpeakerClick={onSpeakerClick}
                                         isStreaming={isStreaming}
                                         showConfidence={showConfidence}
                                     />

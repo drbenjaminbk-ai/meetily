@@ -945,6 +945,12 @@ pub fn run() {
             audio::retranscription::start_retranscription_command,
             audio::retranscription::cancel_retranscription_command,
             audio::retranscription::is_retranscription_in_progress_command,
+            audio::diarization::diarization_available,
+            audio::diarization::diarization_status,
+            audio::diarization::start_diarization,
+            audio::diarization::get_meeting_speakers,
+            audio::diarization::rename_meeting_speaker,
+            audio::diarization::merge_meeting_speakers,
             // Import audio commands
             audio::import::select_and_validate_audio_command,
             audio::import::validate_audio_file_command,

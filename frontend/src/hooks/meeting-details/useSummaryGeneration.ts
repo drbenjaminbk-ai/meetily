@@ -1,4 +1,5 @@
 import { hasSpeakerRoles, speakerPrefix } from '@/lib/speaker';
+import { loadSpeakerNames } from '@/lib/diarization';
 import { useState, useCallback, useRef, useEffect } from 'react';
 import {
   CancelSummaryResponse,
@@ -434,7 +435,7 @@ export function useSummaryGeneration({
     }
   }, []);
 
-  const buildSummaryTranscriptPayload = useCallback((allTranscripts: Transcript[]) => {
+  const buildSummaryTranscriptPayload = useCallback(async (allTranscripts: Transcript[]) => {
     const formatTime = (seconds: number | undefined, fallbackTimestamp: string): string => {
       if (seconds === undefined) {
         return fallbackTimestamp;
@@ -444,13 +445,14 @@ export function useSummaryGeneration({
     };
 
     const showRoles = hasSpeakerRoles(allTranscripts);
+    const names = showRoles ? await loadSpeakerNames(meeting.id) : {};
     return {
       transcriptText: allTranscripts
-        .map((transcript) => `${formatTime(transcript.audio_start_time, transcript.timestamp)} ${speakerPrefix(transcript, showRoles)}${transcript.text}`)
+        .map((transcript) => `${formatTime(transcript.audio_start_time, transcript.timestamp)} ${speakerPrefix(transcript, showRoles, names)}${transcript.text}`)
         .join('\n'),
       transcriptTexts: allTranscripts.map((transcript) => transcript.text),
     };
-  }, []);
+  }, [meeting.id]);
 
   const showPreflightError = useCallback((message: string) => {
     setSummaryError(message);
@@ -502,7 +504,7 @@ export function useSummaryGeneration({
     }
 
     await processSummary({
-      ...buildSummaryTranscriptPayload(allTranscripts),
+      ...(await buildSummaryTranscriptPayload(allTranscripts)),
       customPrompt,
     });
   }, [
@@ -527,7 +529,7 @@ export function useSummaryGeneration({
     }
 
     await processSummary({
-      ...buildSummaryTranscriptPayload(allTranscripts),
+      ...(await buildSummaryTranscriptPayload(allTranscripts)),
       isRegeneration: true
     });
   }, [meeting.id, fetchAllTranscripts, buildSummaryTranscriptPayload, processSummary]);

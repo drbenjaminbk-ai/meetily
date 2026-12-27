@@ -4,7 +4,11 @@ import { Transcript, TranscriptSegmentData } from '@/types';
 import { TranscriptView } from '@/components/TranscriptView';
 import { VirtualizedTranscriptView } from '@/components/VirtualizedTranscriptView';
 import { TranscriptButtonGroup } from './TranscriptButtonGroup';
-import { useMemo } from 'react';
+import { SpeakersBar } from './SpeakersBar';
+import { EditSpeakerDialog } from './SpeakerDialogs';
+import { useMeetingSpeakers } from '@/hooks/meeting-details/useMeetingSpeakers';
+import { hasSpeakerRoles } from '@/lib/speaker';
+import { useMemo, useState } from 'react';
 
 interface TranscriptPanelProps {
   transcripts: Transcript[];
@@ -49,6 +53,9 @@ export function TranscriptPanel({
   meetingFolderPath,
   onRefetchTranscripts,
 }: TranscriptPanelProps) {
+  const voices = useMeetingSpeakers(meetingId, onRefetchTranscripts);
+  const [editedSpeaker, setEditedSpeaker] = useState<string | null>(null);
+
   // Convert transcripts to segments if pagination is not used but we want virtualization
   const convertedSegments = useMemo(() => {
     if (usePagination && segments) {
@@ -76,6 +83,23 @@ export function TranscriptPanel({
           meetingId={meetingId}
           meetingFolderPath={meetingFolderPath}
           onRefetchTranscripts={onRefetchTranscripts}
+          canSeparateVoices={voices.available && !voices.progress}
+          separatedCount={voices.separatedCount}
+          onSeparateVoices={voices.separate}
+        />
+        <SpeakersBar
+          speakers={hasSpeakerRoles(voices.speakers.map((s) => ({ speaker: s.id }))) ? voices.speakers : []}
+          names={voices.names}
+          progress={voices.progress}
+          onSpeakerClick={setEditedSpeaker}
+        />
+        <EditSpeakerDialog
+          speaker={editedSpeaker}
+          speakers={voices.speakers}
+          names={voices.names}
+          onClose={() => setEditedSpeaker(null)}
+          onRename={voices.rename}
+          onMerge={voices.merge}
         />
       </div>
 
@@ -95,6 +119,8 @@ export function TranscriptPanel({
           totalCount={totalCount}
           loadedCount={loadedCount}
           onLoadMore={onLoadMore}
+          speakerNames={voices.names}
+          onSpeakerClick={setEditedSpeaker}
         />
       </div>
 

@@ -44,6 +44,10 @@ pub(crate) mod common;
 // Shared constants
 pub mod constants;
 
+// Speaker separation after the meeting
+pub mod speaker_clustering;
+pub mod diarization;
+
 // Retranscription module (re-process stored audio with different settings)
 pub mod retranscription;
 
